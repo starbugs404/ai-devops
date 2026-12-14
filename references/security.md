@@ -104,7 +104,7 @@ journalctl -u logrotate --since '48 hours ago' -o short-iso --no-pager | safe_lo
 업로드 경로의 실행 가능 확장자(`exec_extensions` 기준):
 
 ```bash
-timeout -k 2s 30s nice -n 19 ionice -c3 \
+timeout $TO_K 30s nice -n 19 ionice -c3 \
   find "<UPLOAD_DIR>" -xdev -type f \
   \( -iname '*.php' -o -iname '*.php?' -o -iname '*.phtml' -o -iname '*.phar' -o -iname '*.pht' \
      -o -iname '*.php.*' -o -iname '*.phtml.*' -o -iname '*.phar.*' \
@@ -123,7 +123,7 @@ timeout -k 2s 30s nice -n 19 ionice -c3 \
 웹 루트의 최근 변경 PHP:
 
 ```bash
-timeout -k 2s 30s nice -n 19 ionice -c3 \
+timeout $TO_K 30s nice -n 19 ionice -c3 \
   find "<WEB_ROOT>" -xdev -type f -name '*.php' -mtime -1 \
   -printf '%TY-%Tm-%Td %TH:%TM  %u  %p\n' | head -50          # chk 제한초 40
 ```

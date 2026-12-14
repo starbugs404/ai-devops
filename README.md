@@ -84,11 +84,14 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 | ⚡ `/ai-devops quick` | 가벼운 점검. 피크 시간에도 돌릴 수 있어요 |
 | 🩺 `/ai-devops` · `/ai-devops standard` | 기본 정기 점검 |
 | 🔬 `/ai-devops deep` | 파일 검사, 로그인 이력, 테이블 크기까지. 허용 시간대에만 돌아요 |
+| 🎯 `/ai-devops quick web01` | 지정한 서버만 점검해요. 여러 대면 `web01 web02`처럼 적어요 |
 | 📋 `/ai-devops inventory web01` | 서버 환경 인벤토리 |
 | 🏗️ `/ai-devops plan web01` | 같은 환경의 신규 서버 구축 계획 |
 | ⚖️ `/ai-devops compare web01 web02` | 두 서버의 구성 비교 |
 
 💬 "서버 점검해줘"처럼 말로 해도 상태 점검이 시작돼요. 환경 조사는 직접 요청했을 때만 해요.
+
+🖥️ 서버를 적지 않으면 `server-env.md`에 등록된 서버를 모두 점검해요. `server-env.md`에 등록되지 않은 서버는 지정해도 점검하지 않고 등록하라고 알려 줘요.
 
 > [!NOTE]
 > 피크 시간(`PEAK_HOURS`)에는 어떤 모드를 요청해도 `quick`으로 낮춰 점검해요. 피크 시간이 정해져 있지 않으면 시작하기 전에 한 번 물어봐요.
