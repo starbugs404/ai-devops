@@ -2,11 +2,11 @@
 
 ## 0. 접속과 세션 설정
 
-heredoc 프리앰블(`ssh-runner.md` 2절, chk 정의 다음)에 둔다. chk 안에서 보이도록 `export`한다.
+heredoc 프리앰블(`ssh-runner.md` 2절, chk 정의 다음)에 둔다. chk 안에서 보이도록 `export`한다. `$TO_K`는 프리앰블에서 먼저 정해지므로 여기서 값이 들어간다(`-k`를 지원하지 않는 서버에서는 빈 값).
 
 ```bash
-export MYSQL="timeout -k 2s 15s mysql --defaults-extra-file=<auth_file> --connect-timeout=5 -N -B"
-export MYSQL_V="timeout -k 2s 15s mysql --defaults-extra-file=<auth_file> --connect-timeout=5"   # 세로 출력(\G)용
+export MYSQL="timeout $TO_K 15s mysql --defaults-extra-file=<auth_file> --connect-timeout=5 -N -B"
+export MYSQL_V="timeout $TO_K 15s mysql --defaults-extra-file=<auth_file> --connect-timeout=5"   # 세로 출력(\G)용
 export MYSQL_PRE="SET SESSION TRANSACTION READ ONLY; SET SESSION MAX_EXECUTION_TIME=10000;"
 ```
 

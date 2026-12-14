@@ -26,11 +26,12 @@ heredoc 맨 앞에 그대로 넣는다.
 ```bash
 set -u
 export LC_ALL=C
+if timeout -k 1 5 true 2>/dev/null; then export TO_K='-k 2s'; else export TO_K=''; fi   # CentOS 6(coreutils 8.4)의 timeout은 -k가 없다
 chk() {   # 사용: chk '<라벨>' <제한초> <<'CMD' ... CMD
   local label=$1 t=$2 cmd rc
   cmd=$(cat)
   printf '\n### %s\n' "$label"
-  { timeout -k 2 "$t" bash -o pipefail -c "$cmd"'
+  { timeout $TO_K "$t" bash -o pipefail -c "$cmd"'
 __ps=("${PIPESTATUS[@]}"); echo "[pipestatus] ${__ps[*]}"' </dev/null 2>&1 1>&3 3>&- \
       | sed 's/^/[stderr] /'; rc=${PIPESTATUS[0]}; } 3>&1
   printf '### exit=%s  %s\n' "$rc" "$label"
@@ -38,6 +39,7 @@ __ps=("${PIPESTATUS[@]}"); echo "[pipestatus] ${__ps[*]}"' </dev/null 2>&1 1>&3 
 ```
 
 - chk 안의 명령은 별도 bash에서 돈다. 프리앰블에서 정한 변수(예: `MYSQL`)는 `export`해야 chk 안에서 보인다.
+- `TO_K`는 `timeout`이 `-k`(제한 시간이 지나도 안 끝나면 2초 뒤 강제 종료)를 지원하면 `-k 2s`, 아니면 빈 값이다. CentOS 6(coreutils 8.4)의 `timeout`은 `-k`가 없어서, `timeout -k`를 그대로 쓰면 모든 chk가 `exit=125`와 `[stderr] timeout: invalid option -- 'k'`로 실패한다. chk 안에서 `timeout`을 직접 쓸 때도 `timeout $TO_K 30s …`처럼 따옴표 없이 써서, 빈 값이면 사라지게 한다. `-k`가 없으면 제한 시간에 TERM만 보내고 강제 종료(KILL)는 하지 않는다.
 - `LC_ALL=C`는 `free`, `vmstat`, `date` 출력이 서버 로캘(한국어 등)에 따라 바뀌어 파싱이 틀어지는 것을 막는다. 그래서 chk 안에서 `locale`을 실행하면 항상 `C`가 나온다. 서버의 로캘은 `audit.md` 4.1처럼 `localectl status`나 `/etc/locale.conf`·`/etc/default/locale`에서 읽는다.
 
 ## 3. chk 사용법과 출력 해석
@@ -103,11 +105,12 @@ ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAlive
     web01 'bash -s' <<'EOF'
 set -u
 export LC_ALL=C
+if timeout -k 1 5 true 2>/dev/null; then export TO_K='-k 2s'; else export TO_K=''; fi   # CentOS 6(coreutils 8.4)의 timeout은 -k가 없다
 chk() {
   local label=$1 t=$2 cmd rc
   cmd=$(cat)
   printf '\n### %s\n' "$label"
-  { timeout -k 2 "$t" bash -o pipefail -c "$cmd"'
+  { timeout $TO_K "$t" bash -o pipefail -c "$cmd"'
 __ps=("${PIPESTATUS[@]}"); echo "[pipestatus] ${__ps[*]}"' </dev/null 2>&1 1>&3 3>&- \
       | sed 's/^/[stderr] /'; rc=${PIPESTATUS[0]}; } 3>&1
   printf '### exit=%s  %s\n' "$rc" "$label"
