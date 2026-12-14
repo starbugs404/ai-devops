@@ -30,6 +30,7 @@ TIMEZONE: Asia/Seoul
       kind: apache
       status_url: TODO     # 이 컨테이너의 mod_status ?auto URL (예: http://127.0.0.1:8081/server-status?auto)
       cache_url: TODO      # APCu/OPcache 상태 URL (예: http://127.0.0.1:8081/apcu-status)
+      cache_response_schema: TODO # cache_url 응답 형식. ai-devops-cache-v1만 지원(web-php.md 4절). 그 밖의 값이면 캐시 점검은 확인 불가
       error_log: TODO      # 컨테이너 안 경로 또는 "docker-logs"
   nginx:
     error_log: /var/log/nginx/error.log
@@ -53,7 +54,8 @@ TIMEZONE: Asia/Seoul
   version: TODO            # 비어 있으면 SELECT VERSION()으로 확인
   channels: []             # 다중 복제 채널 이름
   target_delay_sec: 0      # 의도적 지연 복제면 목표값
-  schemas_for_size: []     # deep 모드 테이블 크기 조회 대상 스키마
+  schemas_for_size: []     # deep 모드 테이블 크기·느린 쿼리 패턴 조회 대상 스키마
+  slow_log: TODO           # slow log 파일의 호스트 경로 (컨테이너 볼륨이면 호스트 쪽 경로). 비어 있으면 DB의 @@slow_query_log_file로 찾는다
 ```
 
 권장 점검 계정 권한: `PROCESS`, `REPLICATION CLIENT`, `performance_schema`·`information_schema` 조회. 쓰기 권한은 주지 않는다.

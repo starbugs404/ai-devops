@@ -2,6 +2,8 @@
 
 아래 명령은 모두 `ssh-runner.md`의 `chk` 블록 안에서 실행한다. 시간 제한과 종료 코드(`[pipestatus]`) 표시는 chk가 맡는다. 기준은 `thresholds.md`를 따른다.
 
+커널 로그를 읽는 호출은 `safe-output.md`의 `safe_log_summary` 함수를 원격 프리앰블에 정의하고 export한다. 로그 원문은 도구 출력으로 보내지 않는다.
+
 ## 1. 기본 리소스 (quick 이상)
 
 ```bash
@@ -14,22 +16,95 @@ vmstat 1 5
 ```
 
 - `vmstat`의 **첫 데이터 행은 부팅 이후 평균**이므로 버린다. 나머지 4개 행으로 CPU(100 − id), wa, si/so를 계산한다. 4초 표본이므로 "단기 관측"이라고 적는다.
-- `b` 열(실행 대기 중 I/O 등으로 블록된 프로세스 수)이 표본에서 계속 1 이상이거나 load가 높으면 D-state(`D`)·좀비(`Z`) 프로세스를 명령 인자 없이 확인한다:
-
-```bash
-ps -eo stat,pid,user,etime,comm | awk '$1 ~ /^[DZ]/'
-```
-
+- `b` 열은 I/O 등으로 끊을 수 없는 대기(D 상태)에 있는 프로세스 수다(`r` 열이 실행 대기). 표본에서 계속 1 이상이면 1.1절의 D 상태 확인 결과와 함께 적는다.
 - st(steal)가 5%를 넘으면 비고에 적는다(가상화 호스트 경합).
-- 상위 프로세스는 명령 인자 없이 본다:
+- 상위 프로세스는 명령 인자 없이 본다. `tty`·`stat`·`time`은 1.1절의 터미널 프로세스를 찾는 데 쓴다:
 
 ```bash
-ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%cpu | head -15
+ps -eo pid,ppid,user,tty,stat,etime,time,%cpu,%mem,rss,comm --sort=-%cpu | awk 'NR<=16'
 ```
 
 - `ps`의 `%CPU`는 지금 순간의 값이 아니라 **프로세스가 떠 있던 기간 전체의 평균**이다. 최근에 CPU를 많이 쓰기 시작한 프로세스는 아래쪽에 있을 수 있다. 참고값으로만 적고, CPU 판정은 `vmstat`으로 한다.
+- `head` 대신 `awk 'NR<=16'`(제목 1줄 + 15개)으로 자른다. `head`가 먼저 끝나면 `ps`가 SIGPIPE(141)로 끝나 "일부만 확인"이 될 수 있다.
 
-### 1.1 읽기 전용(`ro`) 마운트 확인 (quick 이상)
+### 1.1 터미널에 붙어 헛도는 프로세스 · D/Z 상태 (quick 이상)
+
+서비스가 아니라 사람이 쓰는 창(pts)의 프로세스가 CPU 하나를 잡고 계속 돌 수 있다. 예를 들어 스크립트 입력에 여러 줄 문장을 잘못 붙여 넣으면, 셸이 남은 줄을 명령으로 받다가 프롬프트용 명령(`PROMPT_COMMAND`의 `history 1 | sed …` 같은 것)이나 그 자식이 끝나지 않고 돈다. 그 창은 Ctrl+C도 먹지 않고, 서비스 점검에는 잡히지 않은 채 CPU와 load만 오른다.
+
+터미널에 붙어(`tty`가 `?`가 아님) 60초 넘게 실행 중이고 지금 R 상태인 프로세스:
+
+```bash
+ps -eo pid,ppid,user,tty,stat,etime,time,%cpu,comm | awk '
+function secs(e,  a, d, n, i, t) { d = 0; if (index(e, "-")) { split(e, a, "-"); d = a[1]; e = a[2] } n = split(e, a, ":"); t = 0; for (i = 1; i <= n; i++) t = t * 60 + a[i]; return d * 86400 + t }
+NR == 1 || ($4 != "?" && $5 ~ /R/ && secs($6) > 60)'
+```
+
+D 상태(I/O를 기다리는 중이라 신호로도 끝나지 않음)와 좀비(Z, 이미 끝났지만 부모가 회수하지 않음) 프로세스:
+
+```bash
+ps -eo pid,ppid,user,tty,stat,etime,wchan:20,comm | awk 'NR == 1 || $5 ~ /^[DZ]/'
+```
+
+- 명령 인자(`args`)는 보지 않는다(SKILL.md 0.4). 붙여 넣은 문장이나 비밀번호가 인자에 들어 있을 수 있다. `comm`, `tty`, `ppid`만으로도 어느 창의 어느 프로세스인지 찾을 수 있다.
+- `etime`은 `[[일-]시:]분:초` 형식이라 awk에서 초로 바꾼다. `etimes`는 procps 3.3 이상에만 있어서(CentOS 6은 3.2.8) 쓰지 않는다.
+- 이 점검의 SSH 세션은 터미널 없이(`bash -s`) 돌기 때문에 `tty`가 `?`다. 점검 명령 자신은 걸리지 않는다.
+- R 상태는 순간값이다. 며칠째 떠 있는 `top`이나 `vim`도 우연히 R로 찍힐 수 있다. quick(단일 표본)에서는 `TIME`(누적 CPU) / `ELAPSED` 비율로 거른다. 80% 이상이면 떠 있는 내내 CPU 하나를 거의 다 쓴 것이다. standard에서는 아래 두 표본으로 지금도 CPU를 쓰는지 확인한다.
+- 커널 스레드(`tty`가 `?`, 이름이 `kworker` 등)가 잠깐 D 상태인 것은 흔하다. D 상태는 단일 표본이면 기록만 하고, 두 표본으로 판정한다.
+- 좀비는 CPU·메모리를 쓰지 않고 PID 하나만 차지한다. 몇 개는 흔하다. 같은 부모(`ppid`) 아래 계속 남아 있으면 부모가 자식을 회수하지 않는 것이다. 부모의 `comm`을 함께 적는다. 좀비는 `kill`로 없어지지 않는다(정리는 부모 쪽 조치).
+
+#### 두 표본으로 헛도는지 확인 (standard 이상)
+
+같은 PID의 `TIME`(누적 CPU)이 두 표본 사이에 늘면 지금도 CPU를 쓰는 중이다. 후보는 CPU 상위 5개, 위의 터미널 R 프로세스, D·Z 상태 프로세스다. 한 chk 블록 안에서 후보를 고르고 바로 두 번 잰다(`ssh-runner.md` 4절, chk 제한초 30):
+
+```bash
+cand=$(ps -e -o pid= -o tty= -o stat= -o etime= --sort=-%cpu | awk '
+function secs(e,  a, d, n, i, t) { d = 0; if (index(e, "-")) { split(e, a, "-"); d = a[1]; e = a[2] } n = split(e, a, ":"); t = 0; for (i = 1; i <= n; i++) t = t * 60 + a[i]; return d * 86400 + t }
+NR <= 5 || ($2 != "?" && $3 ~ /R/ && secs($4) > 60) || $3 ~ /^[DZ]/ { print $1 }' | sort -un | paste -sd, -)
+echo "cand=$cand"
+sample() {
+  echo "[sample] $1 t=$(date +%s.%N)"
+  ps -o pid= -o ppid= -o tty= -o stat= -o time= -o comm= -p "$cand" || echo "[fail] $1 ps rc=$?"
+}
+sample A
+sleep 10
+sample B
+```
+
+- `-o pid=,tty=`처럼 `=`를 한 `-o`에 여러 번 쓰지 않는다. procps 3.2.8(CentOS 6)은 첫 `=` 뒤를 모두 제목으로 읽어서 PID 칸만 나온다. `-o`를 칸마다 따로 쓴다.
+- `TIME` 증가량이 실제 경과 시간(두 `t=`의 차)의 80% 이상이면 CPU 하나를 계속 쓰고 있는 것이다. `TIME`은 초 단위라서 10초 간격이면 8초 이상 늘었을 때다.
+- B에 없는 PID는 그 사이에 끝난 것이다. 증가량을 계산하지 않는다.
+- 두 표본 모두 D 상태인 PID는 "두 표본 연속 D"라고 적고 `wchan`(기다리는 커널 함수)을 함께 적는다. 두 표본 모두 Z인 PID는 "두 표본 연속 Z"라고 적고 부모(`ppid`)를 함께 적는다.
+
+### 1.2 로그인 세션 (standard 이상)
+
+```bash
+who -u | sed -E 's/([0-9]+\.[0-9]+\.[0-9]+)\.[0-9]+/\1.x/g'
+```
+
+같은 출발지에서 연 세션이 여러 개인지는 서버에서 전체 주소로 센 뒤, 가린 주소와 개수만 받는다:
+
+```bash
+who | awk '$NF ~ /^\(.*\)$/ { h = $NF; gsub(/[()]/, "", h); c[h]++ } END { for (k in c) if (c[k] > 1) { m = k; sub(/\.[0-9]+$/, ".x", m); print "dup_source", c[k], m } }'
+```
+
+- 출발지 IPv4 주소는 서버에서 마지막 자리를 가린 뒤 받는다. IPv6 주소와 호스트 이름은 가려지지 않으니 보고서에 옮길 때 가린다.
+- `who -u`의 `IDLE`에서 `.`은 최근 1분 안에 입력이 있었다는 뜻이고, `old`는 24시간 넘게 입력이 없었다는 뜻이다.
+- 오래된 세션이나 같은 출발지의 중복 세션은 그 자체로 문제가 아니다. 정리할지는 운영자가 정한다. 1.1에서 헛도는 프로세스가 나온 창(`tty`)이 있으면, 그 창의 접속 시각과 가린 출발지를 함께 적어 누구의 창인지 찾을 수 있게 한다.
+
+### 1.3 헛도는 터미널 프로세스의 조치 제안 (실행하지 않음)
+
+헛도는 프로세스를 찾아도 점검 중에는 종료하지 않는다(SKILL.md 0.1, 0.7). 보고서의 조치 제안에 사람이 할 순서를 적는다:
+
+1. 작업자는 자기 창 번호를 `tty`로 확인하고, 그 창은 건드리지 않는다.
+2. `ps -o pid,ppid,stat,etime,time,comm -t pts/N`으로 문제 창에서 도는 프로세스를 확인한다.
+3. 안쪽(자식) 프로세스부터 `kill <PID>`로 끝낸다. 끝나지 않으면 `kill -9 <PID>`, 그래도 안 되면 그 창만 `pkill -9 -t pts/N`. 마지막 방법은 그 창의 셸까지 끝나서 세션이 닫힌다.
+4. `tty`가 `?`인 서비스 프로세스와 다른 사람의 세션은 대상이 아니다. 다른 사람의 창이면 먼저 그 사람에게 확인한다.
+5. D 상태 프로세스는 `kill -9`로도 끝나지 않는다. 기다리는 디스크·NFS 같은 장치를 먼저 확인한다.
+
+- 종료는 별도 승인이 필요하다고 적는다.
+- 원인이 잘못된 붙여 넣기로 보이면 재발 방지도 제안할 수 있다: 스크립트 입력을 한 줄, 허용한 문자만 받도록 검사하고, 스크립트 안의 변수는 따옴표로 감싼다(`[ $path = … ]`는 여러 단어가 들어오면 `too many arguments`로 실패한다).
+
+### 1.4 읽기 전용(`ro`) 마운트 확인 (quick 이상)
 
 디스크 용량(`df`)과 inode가 정상이더라도 커널 I/O 오류 후 파일시스템이 `ro`로 리마운트되면 쓰기 장애가 발생한다.
 
@@ -40,7 +115,7 @@ awk '$3 ~ /^(ext[234]|xfs|btrfs|nfs|nfs4|cifs)$/ && $4 ~ /(^|,)ro(,|$)/ {print $
 - 루트(`/`), 데이터, 웹, 로그 마운트가 비의도적으로 `ro`이면 🔴 위험 후보다. 의도된 `ro` 마운트(예: 읽기 전용 NFS 공유)는 예외다.
 - `[pipestatus]`가 `0`이고 출력이 없으면 🟢 정상이다.
 
-### 1.2 시간 동기화 (standard 이상)
+### 1.5 시간 동기화 (standard 이상)
 
 로그 24시간 범위, DB 복제 지연, 인증서 만료일, `PEAK_HOURS` 판단은 모두 서버 시각에 의존한다.
 
@@ -66,10 +141,10 @@ fi
 ```bash
 uptime -s                                   # 부팅 시각
 id -nG                                      # root, adm, systemd-journal 포함 여부
-journalctl -k -b -n 3 --no-pager            # 이번 부팅의 커널 로그가 보여야 한다
+journalctl -k -b -n 3 -o short-iso --no-pager | safe_log_summary
 ```
 
-- 다음 중 하나면 **저널 읽기 불가**다: 출력에 `Hint: You are currently not seeing messages`, `No journal files were opened`, `insufficient permissions`가 있음 / 커널 로그가 한 줄도 없고 그룹에 root·adm·systemd-journal이 없음 / `journalctl` 없음(127).
+- 다음 중 하나면 **저널 읽기 불가**다: 출력에 `Hint: You are currently not seeing messages`, `No journal files were opened`, `insufficient permissions`가 있음 / 커널 로그가 한 줄도 없고(`lines=0`) 그룹에 root·adm·systemd-journal이 없음 / `journalctl` 없음(127).
 - 이 결과를 이번 실행 동안 기억해서 logrotate와 SSH 로그인 항목(`security.md` 3절, 6절)에도 쓴다.
 - `-q`는 쓰지 않는다. 권한 안내 문구를 숨겨서 위 판단을 못 하게 만든다.
 
@@ -78,19 +153,18 @@ journalctl -k -b -n 3 --no-pager            # 이번 부팅의 커널 로그가 
 저널을 읽을 수 있을 때:
 
 ```bash
-journalctl -k --since '24 hours ago' --no-pager \
-  | grep -iE 'out of memory|oom-kill|killed process|i/o error|blk_update_request' | tail -20
+journalctl -k --since '24 hours ago' -o short-iso --no-pager | safe_log_summary
 ```
 
 저널 읽기 불가면 `dmesg`로 대체한다:
 
 ```bash
-dmesg -T | grep -iE 'out of memory|oom-kill|killed process|i/o error|blk_update_request' | tail -20
+dmesg -T | safe_log_summary
 ```
 
 - `dmesg`는 이번 부팅 기록만 있고 시각이 부정확할 수 있다고 적는다. `kernel.dmesg_restrict=1`이면 권한 오류가 난다(`[pipestatus]` 첫 값이 0이 아님).
 - 둘 다 안 되면 확인 불가다. "기록 없음"으로 쓰지 않는다.
-- 저널(또는 dmesg)을 실제로 읽었고 `[pipestatus]`가 `0 1 0`(읽기 성공, 일치 없음)일 때만 "최근 24시간 기록 없음"으로 적는다.
+- 저널 읽기 권한과 최근 24시간 범위가 확인되고 파이프라인이 모두 성공했을 때만 OOM·I/O 이벤트 없음으로 적는다. 요약에 시각 unknown이 있거나 dmesg만 읽었으면 최근 24시간을 보증하지 않는다(dmesg는 이번 부팅 이후 기록만 있다). dmesg에서 OOM·I/O 이벤트가 나오면 요약의 시각과 함께 "이번 부팅 이후 발생"으로 적는다.
 
 ## 3. 파일 디스크립터 (standard 이상)
 
