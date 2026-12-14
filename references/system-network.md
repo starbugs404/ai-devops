@@ -180,10 +180,10 @@ ss -tan | awk 'NR>1 && $1 ~ /^TIME/ {
 - 보고서의 IP는 마스킹한다(예: `10.0.0.x`, `192.0.2.x`).
 
 해석:
-- **전체 한도 (`tcp_max_tw_buckets`)**: 전체 tw가 이 값에 닿으면 커널은 새로 닫히는 연결을 TIME_WAIT 없이 바로 닫고, `/proc/net/netstat`의 `TcpExt` 줄에 있는 `TCPTimeWaitOverflow` 카운터를 올린다. 3.x 이후 업스트림 커널은 이때 로그를 남기지 않으므로 커널 로그가 아니라 이 카운터로 본다. 전체 tw / `tcp_max_tw_buckets` 비율로 판정한다(`thresholds.md`). 이 값은 메모리 크기에 따라 서버마다 다르다. 카운터는 5절 LISTEN 대기열 블록의 `sample()`에서 두 표본으로 함께 읽는다(awk 조건에 `k[i]=="TCPTimeWaitOverflow"` 추가).
+- **전체 한도 (`tcp_max_tw_buckets`)**: 전체 tw가 이 값에 닿으면 커널은 새로 닫히는 연결을 TIME_WAIT 없이 바로 닫고, `/proc/net/netstat`의 `TcpExt` 줄에 있는 `TCPTimeWaitOverflow` 카운터를 올린다. 3.x 이후 업스트림 커널은 이때 로그를 남기지 않으므로 커널 로그가 아니라 이 카운터로 본다. 전체 tw / `tcp_max_tw_buckets` 비율로 판정한다(`thresholds.md`). 이 값은 메모리 크기에 따라 서버마다 다르다. 카운터는 5절 LISTEN 대기열 블록의 `sample()`에서 두 표본으로 함께 읽는다.
   - 부팅 이후 누적값이 0보다 크면 한도에 닿은 적이 있다는 뜻이다. 언제였는지는 알 수 없다고 적는다.
   - 두 표본 사이에 늘었으면 지금 한도를 넘고 있다는 뜻이다.
-  - `TCPTimeWaitOverflow` 줄이 나오지 않으면(오래된 커널, `[fail]` 표시) overflow 여부는 확인 불가로 적고 비율로만 판정한다.
+  - `TCPTimeWaitOverflow` 줄이 나오지 않으면(이 카운터가 없는 오래된 커널) overflow 여부는 확인 불가로 적고 비율로만 판정한다. 카운터가 없을 때는 그 줄만 빠지고 `[fail]`은 나오지 않는다. `[fail] … netstat`은 `/proc/net/netstat` 자체를 못 읽었을 때 나오고, 이때는 ListenOverflows/ListenDrops도 함께 확인 불가다.
 - **출발 포트 한도**: 같은 목적지 IP:포트로 나가는 연결은 이 서버의 출발 포트로만 구분된다. 그래서 목적지 하나에 쌓인 TIME_WAIT를 출발 포트 범위 크기(끝 − 시작 + 1)와 비교한다. 전체 tw가 아니라 **`dest` 줄의 최댓값**을 쓴다.
 - `tcp_tw_reuse=1`이면 나가는 연결이 TIME_WAIT 상태의 출발 포트를 다시 쓸 수 있어 여유가 생긴다(`2`는 루프백 연결에만 적용되므로 다른 서버로 가는 연결에는 꺼진 것과 같다). 그래도 목적지 하나에 TIME_WAIT가 범위의 절반을 넘으면 연결을 너무 자주 새로 맺는 구조라는 신호로 보고 주의로 판정한다. `tcp_tw_reuse` 값은 비고에 적는다.
 - **`peer_port` 3306이 많으면**: 이 서버의 앱(PHP 등)이 요청이나 쿼리마다 DB 연결을 새로 맺고 끊는다는 뜻이다. `db3306_ip`로 어느 DB 서버에 몰렸는지 본다. TIME_WAIT는 보통 약 60초 남으므로 대략 `tw 수 / 60`이 초당 새 연결 수다. 앱이 요청 하나에 DB 연결을 한 번만 맺는지 확인하고, 연결 풀(ProxySQL 등)이나 persistent 연결을 제안한다. 커널 쪽 완화책으로는 `tcp_tw_reuse=1`을 제안할 수 있다. `tcp_tw_recycle`은 NAT 뒤 클라이언트 연결을 끊는 문제가 있어 제안하지 않는다.
