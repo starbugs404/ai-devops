@@ -108,7 +108,7 @@ LISTEN 소켓 대기열(Recv-Q 현재 대기 / Send-Q backlog)과 리슨 큐 오
 ```bash
 sample() {
   echo "[sample] $1 t=$(date +%s.%N)"
-  awk '/^TcpExt:/ { if (!h) { split($0, k); h=1 } else { for (i=2;i<=NF;i++) if (k[i]=="ListenOverflows"||k[i]=="ListenDrops") print k[i], $i } }' /proc/net/netstat || echo "[fail] $1 netstat rc=$?"
+  awk '/^TcpExt:/ { if (!h) { split($0, k); h=1 } else { for (i=2;i<=NF;i++) if (k[i]=="ListenOverflows"||k[i]=="ListenDrops"||k[i]=="TCPTimeWaitOverflow") print k[i], $i } }' /proc/net/netstat || echo "[fail] $1 netstat rc=$?"
   ss -Hlnt || echo "[fail] $1 ss rc=$?"
 }
 sample A
@@ -117,9 +117,115 @@ sample B
 ```
 
 - ListenOverflows/ListenDrops는 부팅 이후 누적값이므로 두 표본의 증가량으로만 판정한다.
+- `TCPTimeWaitOverflow`도 부팅 이후 누적값이다. 5.1의 전체 TIME_WAIT 한도 판정에 쓴다. 누적값과 두 표본 사이 증가량을 함께 본다.
 - Recv-Q는 두 표본 모두에서 0보다 클 때만 "두 표본 연속"이라고 적는다.
 
 전체 연결 목록(`ss -tanp` 전체)은 출력하지 않는다. 외부 연결 대조는 `security.md`에서 deep 모드로만 한다.
+
+### 5.1 TIME_WAIT 분포 (standard 이상)
+
+전체 TIME_WAIT 수만으로는 어디에 몰렸는지 알 수 없다. 포트별·목적지별로 나눠 센다. 개수만 세므로 연결 목록 전체를 출력하지 않는다.
+
+```bash
+awk '/^TCP:/ { for (i=2;i<=NF;i++) if ($i=="tw") print "tw", $(i+1) }' /proc/net/sockstat || echo "[fail] sockstat rc=$?"   # 전체 TIME_WAIT 수
+cat /proc/sys/net/ipv4/tcp_max_tw_buckets || echo "[fail] max_tw_buckets rc=$?"   # 커널이 유지하는 TIME_WAIT 소켓 최대 수
+cat /proc/sys/net/ipv4/ip_local_port_range || echo "[fail] port_range rc=$?"        # 출발(임시) 포트 범위: 시작  끝
+cat /proc/sys/net/ipv4/tcp_tw_reuse || echo "[fail] tw_reuse rc=$?"               # 0 끔, 1 켜짐, 2 루프백 연결만 켜짐
+```
+
+`sysctl` 대신 `/proc/sys` 파일을 읽는다. `sysctl`이 `/usr/sbin`에만 있어 PATH에 없을 수 있고, 읽기 결과는 같다.
+
+분포는 `ss`를 한 번만 조회해서 awk로 함께 센다. TIME_WAIT가 수십만 개인 서버에서 전체 조회를 여러 번 하지 않기 위해서다.
+
+```bash
+ss -tan state time-wait | awk 'NR>1 {
+  n=split($3,a,":"); lp[a[n]]++
+  n=split($4,b,":"); rp[b[n]]++; dst[$4]++
+  if (b[n]=="3306") { ip=$4; sub(/:3306$/,"",ip); db[ip]++ }
+} END {
+  for (k in rp)  print "peer_port",  rp[k],  k
+  for (k in lp)  print "local_port", lp[k],  k
+  for (k in dst) print "dest",       dst[k], k
+  for (k in db)  print "db3306_ip",  db[k],  k
+}' | sort -k1,1 -k2,2nr | awk '++c[$1] <= 10'
+```
+
+출력은 `구분 개수 값` 세 칸이고, 구분마다 개수가 큰 순서로 최대 10줄이다.
+
+| 구분 | 값 | 쓰는 곳 |
+|---|---|---|
+| `peer_port` | 상대방 포트 | 3306(DB로 나가는 연결), 443(외부 사용자와의 연결) 등 어디로 몰렸는지 |
+| `local_port` | 이 서버 쪽 포트 | 8080/8081(nginx가 뒤쪽 웹 서버로 넘기는 연결), 3306(이 서버 MySQL로 들어온 연결) 등 |
+| `dest` | 상대방 IP:포트 | 목적지별 최댓값. 출발 포트 한도와 비교한다 |
+| `db3306_ip` | 3306의 상대방 IP | DB 서버별 TIME_WAIT |
+
+- `ss ... state time-wait`는 **State 칸을 빼고** 출력한다. 그래서 `$3` = 이 서버 주소:포트, `$4` = 상대방 주소:포트다. 필터 없는 `ss -tan`은 `$1`이 State라서 칸이 다르다.
+- `NR>1`은 헤더 한 줄을 건너뛴다. IPv6는 `[::1]:3306` 형태라 포트는 `split(..., ":")`의 마지막 조각으로 뽑고, IP는 끝의 `:3306`만 떼서 구한다.
+- 마지막을 `head`가 아니라 `awk '++c[$1] <= 10'`로 자른다. `head`는 먼저 끝나서 앞의 `sort`가 SIGPIPE(141)로 끝날 수 있고, 그러면 `ssh-runner.md` 3절 기준으로 "일부만 확인"이 된다. 이 awk는 입력을 끝까지 읽는다.
+- 구버전이라 `state` 필터가 실패하면(`[pipestatus]` 첫 값이 0이 아님, stderr에 사용법 오류) 필터 없이 조회하고 awk에서 TIME-WAIT만 고른다. 칸이 하나씩 밀리므로 이 서버는 `$4`, 상대방은 `$5`다:
+
+```bash
+ss -tan | awk 'NR>1 && $1 ~ /^TIME/ {
+  n=split($4,a,":"); lp[a[n]]++
+  n=split($5,b,":"); rp[b[n]]++; dst[$5]++
+  if (b[n]=="3306") { ip=$5; sub(/:3306$/,"",ip); db[ip]++ }
+} END {
+  for (k in rp)  print "peer_port",  rp[k],  k
+  for (k in lp)  print "local_port", lp[k],  k
+  for (k in dst) print "dest",       dst[k], k
+  for (k in db)  print "db3306_ip",  db[k],  k
+}' | sort -k1,1 -k2,2nr | awk '++c[$1] <= 10'
+```
+
+- 보고서의 IP는 마스킹한다(예: `10.0.0.x`, `192.0.2.x`).
+
+해석:
+- **전체 한도 (`tcp_max_tw_buckets`)**: 전체 tw가 이 값에 닿으면 커널은 새로 닫히는 연결을 TIME_WAIT 없이 바로 닫고, `/proc/net/netstat`의 `TcpExt` 줄에 있는 `TCPTimeWaitOverflow` 카운터를 올린다. 3.x 이후 업스트림 커널은 이때 로그를 남기지 않으므로 커널 로그가 아니라 이 카운터로 본다. 전체 tw / `tcp_max_tw_buckets` 비율로 판정한다(`thresholds.md`). 이 값은 메모리 크기에 따라 서버마다 다르다. 카운터는 5절 LISTEN 대기열 블록의 `sample()`에서 두 표본으로 함께 읽는다(awk 조건에 `k[i]=="TCPTimeWaitOverflow"` 추가).
+  - 부팅 이후 누적값이 0보다 크면 한도에 닿은 적이 있다는 뜻이다. 언제였는지는 알 수 없다고 적는다.
+  - 두 표본 사이에 늘었으면 지금 한도를 넘고 있다는 뜻이다.
+  - `TCPTimeWaitOverflow` 줄이 나오지 않으면(오래된 커널, `[fail]` 표시) overflow 여부는 확인 불가로 적고 비율로만 판정한다.
+- **출발 포트 한도**: 같은 목적지 IP:포트로 나가는 연결은 이 서버의 출발 포트로만 구분된다. 그래서 목적지 하나에 쌓인 TIME_WAIT를 출발 포트 범위 크기(끝 − 시작 + 1)와 비교한다. 전체 tw가 아니라 **`dest` 줄의 최댓값**을 쓴다.
+- `tcp_tw_reuse=1`이면 나가는 연결이 TIME_WAIT 상태의 출발 포트를 다시 쓸 수 있어 여유가 생긴다(`2`는 루프백 연결에만 적용되므로 다른 서버로 가는 연결에는 꺼진 것과 같다). 그래도 목적지 하나에 TIME_WAIT가 범위의 절반을 넘으면 연결을 너무 자주 새로 맺는 구조라는 신호로 보고 주의로 판정한다. `tcp_tw_reuse` 값은 비고에 적는다.
+- **`peer_port` 3306이 많으면**: 이 서버의 앱(PHP 등)이 요청이나 쿼리마다 DB 연결을 새로 맺고 끊는다는 뜻이다. `db3306_ip`로 어느 DB 서버에 몰렸는지 본다. TIME_WAIT는 보통 약 60초 남으므로 대략 `tw 수 / 60`이 초당 새 연결 수다. 앱이 요청 하나에 DB 연결을 한 번만 맺는지 확인하고, 연결 풀(ProxySQL 등)이나 persistent 연결을 제안한다. 커널 쪽 완화책으로는 `tcp_tw_reuse=1`을 제안할 수 있다. `tcp_tw_recycle`은 NAT 뒤 클라이언트 연결을 끊는 문제가 있어 제안하지 않는다.
+- **`local_port`가 뒤쪽 웹 서버 포트(예: 8080, 8081)이고 nginx가 `proxy_pass`로 넘기는 구조면**: nginx가 뒤쪽으로 넘길 때마다 연결을 새로 만들고 끊는다는 뜻이다. `upstream` 블록에 `keepalive`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`를 쓰도록 제안한다. `upstream` 블록 없이 `proxy_pass`에 주소를 바로 적으면 keepalive가 꺼져 있다. 설정은 읽어서 확인만 한다.
+- `local_port` 3306은 다른 곳에서 이 서버의 MySQL로 들어왔다가 끊긴 연결이다. 10050(Zabbix 에이전트)처럼 모니터링이 만드는 TIME_WAIT는 보통 신경 쓰지 않아도 된다.
+- 이 목록은 호스트 네트워크 공간 기준이다. 컨테이너 안의 연결은 따로 보이지 않을 수 있다고 적는다.
+- 전체 tw 수와 포트별 합이 크게 다르면 측정 시각 차이일 수 있으니 순간값이라고 적는다.
+
+예시 (실제 점검 사례를 익명화함):
+
+| 측정값 | 값 |
+|---|---|
+| 전체 TIME_WAIT | 약 230,000 |
+| `peer_port` 3306 (DB로 나가는 연결) | 약 182,000 |
+| `dest` 최댓값(DB 서버 한 대 `10.0.0.x:3306`) | 약 33,000 |
+| `ip_local_port_range` | 1024 65535 (약 64,500개) |
+| `tcp_tw_reuse` | 1 |
+| `tcp_max_tw_buckets` | 확인하지 않음 |
+
+목적지 하나 최댓값 약 33,000은 범위의 약 51%로 50%를 넘으므로 🟡 주의. 앱이 DB에 1초에 약 3,000번 새로 연결한다는 뜻이고, 연결 풀이나 persistent 연결을 조치 제안에 적는다. 영향 근거(연결 실패 로그 등)가 없으면 위험으로 올리지 않는다. 이 사례에서는 `tcp_max_tw_buckets`를 확인하지 않았으므로 전체 한도 대비 비율은 판정하지 않는다. 예를 들어 이 값이 약 262,000인 서버라면 약 88%라서 전체 한도 기준으로도 주의가 된다.
+
+### 5.2 출발 포트 범위와 예약 포트 (standard 이상)
+
+출발 포트 범위를 넓혀 두면, 나가는 연결이 범위 안에 드는 3306, 8080, 8081, 10050 같은 서비스 포트를 출발 포트로 잠깐 가져갈 수 있다. 서비스가 떠 있는 동안에는 커널이 그 포트를 내주지 않지만, `restart`로 서비스가 포트를 잠깐 놓은 사이에 가져가면 서비스가 다시 뜨면서 `Address already in use`로 실패할 수 있다. `reload`(graceful)는 듣던 포트를 놓지 않아 이 문제가 없다. 재부팅 때는 보통 서비스가 먼저 떠서 드물다. `ip_local_reserved_ports`에 적은 포트는 나가는 연결이 쓰지 않는다.
+
+```bash
+cat /proc/sys/net/ipv4/ip_local_port_range || echo "[fail] port_range rc=$?"
+cat /proc/sys/net/ipv4/ip_local_reserved_ports || echo "[fail] reserved_ports rc=$?"      # 쉼표 목록, 연속 구간은 40000-40100처럼 표시. 비어 있으면 예약 없음
+ss -tlnH | awk '{print $4}' | awk -F: '{print $NF}' | sort -un | tr '\n' ','   # 듣고 있는 TCP 포트 (헤더 없음)
+```
+
+- `ss -tlnH`가 실패하면(`-H` 없는 구버전) `ss -tln`으로 한 번 다시 시도하고(SKILL.md 2절) 헤더를 건너뛴 뒤 로컬 주소 칸(`$4`)을 쓴다.
+- 예약 포트 파일이 없으면(커널이 오래됨) `[fail] reserved_ports`가 나오고 확인 불가로 적는다.
+- UDP 리슨 포트는 보지 않는다.
+
+판정:
+- **출발 포트 범위 안에 드는 리슨 포트** 중 예약되지 않은 것이 있으면 🟡 주의. 해당 포트 목록을 적는다. 포트 번호가 1024 이상인지는 따지지 않는다. 범위 시작은 1024보다 낮게 설정할 수도 있어서, 그때는 범위 안의 1024 미만 리슨 포트도 대상이다.
+- 범위 시작이 1024 이상이면 80, 443처럼 그보다 작은 포트는 범위 밖이라 자연히 빠진다.
+- 범위 안의 리슨 포트가 모두 예약돼 있거나, 범위와 겹치는 리슨 포트가 없으면 🟢 정상.
+- `Address already in use`로 서비스 시작이 실패한 기록이 함께 있으면 위험 후보로 적는다.
+
+조치 제안(실행하지 않음, 문구로만): 예약되지 않은 포트를 넣어 `sysctl -w net.ipv4.ip_local_reserved_ports=<포트목록>`로 바로 적용하고, 재부팅 뒤에도 유지되게 `/etc/sysctl.d/90-reserved-ports.conf`에 `net.ipv4.ip_local_reserved_ports = <포트목록>`을 저장하도록 제안한다. 이미 맺어진 연결은 끊기지 않고 앞으로 나가는 연결만 그 포트를 피하므로 서비스 중에 바꿔도 안전하다고 적는다. 변경은 별도 승인이 필요하다고 밝힌다.
 
 ## 6. Docker (quick 이상)
 
