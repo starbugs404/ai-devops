@@ -205,6 +205,45 @@ test('SSH source counts mask IPv4 sources and never print account names', async 
   assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|root|203\.0\.113\.(7|99|50)\b|2001:db8/);
 });
 
+test('external connection counts skip header lines and every loopback form', async () => {
+  fixture('ss.txt', [
+    'Recv-Q Send-Q Local Address:Port Peer Address:Port',
+    '0 0 10.0.0.5:51000 198.51.100.7:3306',
+    '0 0 10.0.0.5:51001 198.51.100.7:3306',
+    '0 0 127.0.0.1:51002 127.0.0.53:53',
+    '0 0 ::ffff:127.0.0.1:51003 ::ffff:127.0.0.1:3306',
+    '0 0 [::ffff:127.0.0.1]:51004 [::ffff:127.0.0.1]:6379',
+    '0 0 [::1]:51005 [::1]:6379',
+    '0 0 ::1:51006 ::1:6379',
+    '0 0 10.0.0.5:51007 203.0.113.9:8443',
+  ].join('\n') + '\n');
+  const result = await run('ss() { cat ss.txt; }\n' + example('references/security.md', 'external-connections'));
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split('\n').map(line => line.trim()), ['2 198.51.100.7', '1 203.0.113.9']);
+});
+
+test('PHP-FPM pool settings skip missing directories, comments and backup files', async () => {
+  fs.mkdirSync(path.join(fixtureDir, 'fpm/base'), { recursive: true });
+  fs.mkdirSync(path.join(fixtureDir, 'fpm/rh-php70/php-fpm.d'), { recursive: true });
+  fixture('fpm/base/www.conf', '[www]\npm = dynamic\n; pm.max_children = 99\npm.max_children = 50\nuser = FAKE_USER\n');
+  fixture('fpm/base/www.conf.orig-20261210', 'pm.max_children = 7\n');
+  fixture('fpm/rh-php70/php-fpm.d/www.conf', 'pm = ondemand\npm.max_children = 20\nlisten = FAKE_SOCKET\n');
+  const command = example('references/web-php.md', 'fpm-pool-settings')
+    .replace('/etc/php /etc/php-fpm.d /etc/opt/rh/rh-php*/php-fpm.d /etc/opt/remi/php*/php-fpm.d /usr/local/etc/php-fpm.d',
+      'fpm/missing fpm/base fpm/rh-php*/php-fpm.d fpm/remi-php*/php-fpm.d');
+  const result = await run(command);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, [
+    '[dir] fpm/base',
+    'fpm/base/www.conf:2:pm = dynamic',
+    'fpm/base/www.conf:4:pm.max_children = 50',
+    '[dir] fpm/rh-php70/php-fpm.d',
+    'fpm/rh-php70/php-fpm.d/www.conf:1:pm = ondemand',
+    'fpm/rh-php70/php-fpm.d/www.conf:2:pm.max_children = 20',
+  ].join('\n') + '\n');
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|missing|= 99|= 7/);
+});
+
 test('exported log helper works inside the documented chk runner and preserves producer failure', async () => {
   const runnerDoc = fs.readFileSync(path.join(root, 'references/ssh-runner.md'), 'utf8');
   const preamble = runnerDoc.split('## 2. 프리앰블')[1].match(/```bash\r?\n([\s\S]*?)\r?\n```/)[1];

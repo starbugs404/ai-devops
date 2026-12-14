@@ -116,12 +116,24 @@ docker exec <C> timeout 10 php -r 'foreach (array("memory_limit","post_max_size"
 Apache `mod_php` 대신 PHP-FPM을 쓰는 서버 또는 컨테이너에서는 프로세스와 pool 설정을 함께 본다.
 
 ```bash
-# 호스트 프로세스 확인 (quick 이상)
-ps -eo pid,user,etime,comm | awk '$4 ~ /^php-fpm/'
-# pool 주요 설정만 추출 (컨테이너 안이면 docker exec <C> timeout 10 sh -c '...')
-# 2>/dev/null은 배포판마다 없는 경로를 지우는 용도다. 세 경로 모두 없으면 FPM 설정 확인 불가
-grep -RnE '^\s*(pm|pm\.max_children|pm\.start_servers|pm\.min_spare_servers|pm\.max_spare_servers|pm\.max_requests|request_terminate_timeout|slowlog)\s*=' /etc/php* /etc/php-fpm* /usr/local/etc/php-fpm* 2>/dev/null
+ps -eo pid,ppid,user,etime,comm | awk 'NR == 1 || $5 ~ /^php-fpm/'
 ```
+
+pool 설정은 FPM이 읽는 `*.conf`에서 주요 값만 디렉터리별로 뽑는다(컨테이너 안이면 `docker exec <C> timeout 10 sh -c '...'`):
+
+<!-- test: fpm-pool-settings -->
+```bash
+for d in /etc/php /etc/php-fpm.d /etc/opt/rh/rh-php*/php-fpm.d /etc/opt/remi/php*/php-fpm.d /usr/local/etc/php-fpm.d; do
+  [ -d "$d" ] || continue
+  echo "[dir] $d"
+  grep -RnE --include='*.conf' '^\s*(pm|pm\.max_children|pm\.start_servers|pm\.min_spare_servers|pm\.max_spare_servers|pm\.max_requests|request_terminate_timeout|slowlog)\s*=' "$d"
+done
+```
+
+- 없는 디렉터리는 건너뛴다. `[dir]` 줄이 하나도 없으면 FPM 설정은 확인 불가다. `php-fpm.conf`의 `include`가 다른 곳을 가리키면 그 디렉터리를 목록에 더한다.
+- `www.conf.orig-날짜` 같은 백업 파일은 FPM이 읽지 않으므로 `*.conf`만 본다.
+- 기본 PHP와 SCL·Remi PHP가 함께 설치된 서버에서는 pool이 디렉터리마다 따로 나온다. 실행 중인 서비스(`systemctl is-active <서비스>` 또는 `service <서비스> status`)와 대조해서 실제로 도는 쪽만 판정한다. 멈춘 쪽은 비고에만 적는다.
+- `pm.max_children` × PHP 프로세스 메모리가 남은 메모리보다 크면 비고에 적는다.
 
 - FPM 에러 로그에서 `server reached pm.max_children` 또는 `seems busy`가 최근 24시간 내에 반복되면 워커 포화 기준으로 🟡 주의 또는 🔴 위험 후보로 판정한다(시각·건수만 확인).
 

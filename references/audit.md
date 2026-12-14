@@ -89,7 +89,7 @@ lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT
 findmnt -rn -o TARGET,FSTYPE
 timedatectl show -p Timezone --value 2>/dev/null || date +%Z
 localectl status --no-pager 2>/dev/null | grep -i 'System Locale' || grep -hE '^(LANG|LC_ALL)=' /etc/locale.conf /etc/default/locale   # 시스템 기본값 (SSH 세션 locale 아님)
-for d in /usr/local /opt /srv /var/www; do if [ -e "$d" ]; then ls -ld "$d"; fi; done
+for d in /usr/local /opt /srv /var/www; do if [ -e "$d" ]; then ls -ld "$d"; else echo "[none] $d"; fi; done
 ```
 
 OS ID·버전, CPU 아키텍처, 커널, 메모리, 파일시스템, 마운트, 시간대, locale을 기록한다. 마운트의 SOURCE·OPTIONS와 `fstab` 원문은 자격증명(CIFS/NFS 옵션)이 들어 있을 수 있어 기본 출력 금지다. 필요한 항목만 안전하게 뽑는다. 클라우드 메타데이터 서비스는 호출하지 않는다. 로컬 디스크, 네트워크 마운트, 데이터 볼륨을 구분한다.

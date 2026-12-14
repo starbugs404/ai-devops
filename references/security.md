@@ -158,14 +158,20 @@ ps -eo user,pid,ppid,etime,comm | awk '$1 ~ /^(www-data|apache|nginx|daemon)$/' 
 외부로 나가는 연결 (원격 주소별 집계만). 서비스 포트로 **들어온** 연결을 빼지 않으면 방문자·프록시 주소만 잔뜩 나오므로, 이 서버가 리슨하는 포트를 로컬 포트로 쓰는 연결은 제외한다:
 
 ```bash
-ss -Hlnt | awk '{n=split($4,a,":"); print a[n]}' | sort -un          # 리슨 포트 확인 (예: 22 80 443)
-ss -Htn state established '( sport != :22 and sport != :80 and sport != :443 )' \
-  | awk '{ip=$4; sub(/:[0-9]+$/,"",ip); if (ip !~ /^(127\.0\.0\.1|\[::1\])$/) print ip}' \
+ss -lnt | awk '$2 ~ /^[0-9]+$/ {n=split($4,a,":"); print a[n]}' | sort -un          # 리슨 포트 확인 (예: 22 80 443)
+```
+
+<!-- test: external-connections -->
+```bash
+ss -tn state established '( sport != :22 and sport != :80 and sport != :443 )' \
+  | awk '$1 ~ /^[0-9]+$/ {ip=$4; sub(/:[0-9]+$/,"",ip); if (ip !~ /^(\[?::ffff:)?127\./ && ip !~ /^(\[::1\]|::1)$/) print ip}' \
   | sort | uniq -c | sort -rn | awk 'NR<=20'
 ```
 
-- 필터의 포트는 첫 줄 결과에 맞게 바꾼다. 결과는 원격 주소 기준이다. `ss` 버전에 따라 컬럼 위치가 다르니 헤더가 있는 출력으로 한 번 확인한다.
-- `sed -E`와 `head` 대신 `awk`로 포트를 떼고 상위 20줄만 남긴다(구버전 `sed` 호환 및 `SIGPIPE(141)` 방지). 루프백(`127.0.0.1`, `[::1]`)은 로컬 통신이므로 외부 연결 집계에서 제외한다.
+- 필터의 포트는 첫 줄 결과에 맞게 바꾼다. 결과는 원격 주소 기준이다.
+- `ss -H`(제목 줄 숨김)는 구버전(CentOS 6)에 없어서 쓰지 않는다. 대신 숫자 칸(`Recv-Q`)이 있는 줄만 받아 제목 줄을 거른다. 상태를 하나로 거르면(`state established`) 앞의 `State` 칸이 빠져 원격 주소가 4번째 칸이 된다.
+- 상위 20줄은 `head` 대신 `awk 'NR<=20'`으로 자른다(`head`가 먼저 끝나면 앞단이 SIGPIPE(141)로 끝남).
+- 루프백(`127.0.0.0/8` 전체, `::1`, IPv4 매핑 `::ffff:127.*`)은 로컬 통신이므로 외부 연결 집계에서 뺀다. `127.0.0.53`(systemd-resolved) 같은 주소도 루프백이다.
 - `expected_external`, 내부 대역, DB, CDN, 광고·API 도메인과 대조한다. 미확인은 주의, 비인가·악성 근거가 있으면 위험이다.
 - 프로세스 이름이 필요할 때만 `ss -tnp`를 해당 원격 주소로 필터링해서 본다(root 권한이 없으면 다른 사용자 프로세스는 안 보인다).
 

@@ -180,7 +180,7 @@ server-audit/<host>/<timestamp>/
 
 1. **🔑 SSH 키 로그인**: 비밀번호를 묻지 않고 접속돼야 해요(`BatchMode=yes`로 접속해요). `~/.ssh/config`에 별칭을 만들어 두면 편해요.
 2. **📝 환경 파일 `server-env.md`**: Claude Code를 실행하는 작업 폴더 맨 위에 둬요. 서버 목록, 피크 시간, 임계값 등을 적어요. 없으면 처음 실행할 때 `references/environment.md` 템플릿으로 만들어 줄지 물어봐요.
-3. **🗄️ MySQL 점검**: 서버의 `~/.my.cnf`나 `--defaults-extra-file`로 접속해요. 비밀번호를 명령줄에 쓰지 않아요.
+3. **🗄️ MySQL 점검**: 환경 파일에 등록한 접속 파일(`--defaults-extra-file`)로만 접속해요. 서버의 `~/.my.cnf`도 등록했을 때만 써요. 비밀번호를 명령줄에 쓰지 않아요.
 4. **🪟 Windows**: 명령은 Git Bash로 실행해요. Windows용 Claude Code를 쓰고 있다면 보통 이미 설치돼 있어요.
 
 > [!IMPORTANT]

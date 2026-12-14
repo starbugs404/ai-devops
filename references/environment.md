@@ -50,7 +50,7 @@ TIMEZONE: Asia/Seoul
 ```yaml
 - host: TODO
   role: primary            # primary | replica
-  auth_file: TODO          # --defaults-extra-file 경로 (읽기 전용 점검 계정 권장)
+  auth_file: TODO          # --defaults-extra-file 경로 (읽기 전용 점검 계정 권장). SSH 계정의 ~/.my.cnf도 여기 적었을 때만 씀
   version: TODO            # 비어 있으면 SELECT VERSION()으로 확인
   channels: []             # 다중 복제 채널 이름
   target_delay_sec: 0      # 의도적 지연 복제면 목표값

@@ -178,13 +178,15 @@ cat /proc/sys/fs/file-max
 주요 프로세스(nginx master/worker, mysqld, 컨테이너의 Apache 부모)는 PID를 확인한 뒤 각각 본다:
 
 ```bash
-pgrep -o nginx; pgrep -x nginx | awk 'NR<=3'; pgrep -xo 'mysqld|mariadbd'
+pgrep -xo nginx                                                    # master
+pgrep -x nginx | grep -vx "$(pgrep -xo nginx)" | awk 'NR<=3'        # worker 3개까지
+pgrep -xo 'mysqld|mariadbd'
 docker inspect --format '{{.State.Pid}}' <CONTAINER>      # 호스트에서 본 PID
 grep 'Max open files' /proc/<PID>/limits
 ls -U /proc/<PID>/fd | wc -l
 ```
 
-- `pgrep -o nginx`는 master PID만 반환하므로 worker PID도 함께 본다. MariaDB 10.5+는 프로세스명이 `mariadbd`다. 컨테이너 안 Apache 워커는 필요하면 `docker top <C> -eo pid,comm`으로 PID를 확인한다.
+- `pgrep -xo nginx`는 master PID만 반환하므로 worker PID도 함께 본다(master는 뺀다). MariaDB 10.5+는 프로세스명이 `mariadbd`다. 컨테이너 안 Apache 워커는 필요하면 `docker top <C> -eo pid,comm`으로 PID를 확인한다.
 - 사용률 = 열린 FD 수 / soft limit. `unlimited`면 따로 표시한다.
 - 다른 사용자 프로세스라 `/proc/<PID>/fd`를 못 읽으면 확인 불가다. 이때도 `wc -l`은 `0`을 출력하므로, `ls ... | wc -l`은 PID마다 chk를 나눠 마지막 줄에 두고 `[pipestatus]` 첫 값이 0인지 먼저 본다. 0이 아니면 그 `0`은 측정값이 아니다.
 
@@ -358,12 +360,15 @@ docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.Me
 - `OOMKilled=false`는 "현재 컨테이너 수명 안에서 마지막 종료가 OOM이 아니었다"는 뜻이다. 과거 OOM이 없었다고 단정하지 않는다. 2번 항목의 커널 로그와 대조한다.
 - `memlimit=0`이면 한도 없음이다. 이때는 호스트 메모리 기준으로만 판정한다. 한도가 있으면 호스트와 컨테이너를 **따로** 판정한다.
 - healthcheck가 설정되지 않았으면 `health=none`이다. 이것은 해당 없음이고 정상이 아니다.
-- `json-file` 로그 드라이버를 쓰는 컨테이너가 로그 로테이션(`max-size`) 없이 호스트 디스크를 채울 수 있으므로, `standard` 이상이거나 디스크 사용률이 높을 때 로그 파일 크기를 확인한다(로그 본문은 읽지 않는다):
+- `json-file` 로그 드라이버를 쓰는 컨테이너가 로그 로테이션(`max-size`) 없이 호스트 디스크를 채울 수 있으므로, `standard` 이상이거나 디스크 사용률이 높을 때 회전 설정과 로그 파일 크기를 확인한다(로그 본문은 읽지 않는다):
 
 ```bash
-docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}} {{.LogPath}}' <CONTAINER>
+docker inspect --format '{{.Name}} type={{.HostConfig.LogConfig.Type}} max-size={{index .HostConfig.LogConfig.Config "max-size"}} max-file={{index .HostConfig.LogConfig.Config "max-file"}} {{.LogPath}}' <CONTAINER>
 # LogPath가 있으면 크기만 확인
 ls -lh <LogPath>
 ```
 
-- 컨테이너 로그 파일이 1GB 이상이면 🟡 주의, 호스트 디스크 포화(90% 초과 등)와 겹치면 🔴 위험 후보다. `LogPath`에 접근 권한이 없으면 ⚪ 확인 불가로 둔다.
+- `LogConfig.Config`는 통째로 출력하지 않고 `max-size`·`max-file`만 뽑는다. 드라이버에 따라(splunk 등) Config에 토큰이 들어 있다. `/etc/docker/daemon.json`도 같은 이유로 읽지 않는다.
+- 데몬 설정(`daemon.json`의 `log-opts`)은 컨테이너를 만들 때 그 컨테이너 설정에 복사된다. 그래서 위 값이 그 컨테이너에 실제로 적용된 값이다. 데몬 설정을 나중에 바꿨어도 기존 컨테이너는 다시 만들기 전까지 그대로다.
+- `type=json-file`인데 `max-size`가 비어 있으면 회전하지 않는다. 지금 크기가 작아도 비고에 적는다. `type=local`은 기본으로 회전한다.
+- 컨테이너 로그 파일이 1GB 이상이면 🟡 주의, 호스트 디스크 포화(90% 초과 등)와 겹치면 🔴 위험 후보다. `LogPath`에 접근 권한이 없으면(보통 root만 읽음) ⚪ 확인 불가로 둔다.
