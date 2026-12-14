@@ -64,6 +64,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 ### 0.4 민감정보
 - 비밀번호, API 키, 세션 ID, 쿠키, 인증 헤더, 쿼리 원문의 개인정보는 출력하거나 보고하지 않는다.
+- **원격에서 출력 전에 차단한다.** 원문을 도구 출력으로 받은 뒤 마스킹하지 않는다. 로그는 `references/safe-output.md`의 요약 함수로 시각·고정 이벤트 이름·건수만 내보낸다. 상태 응답과 설정은 형식과 자료형을 확인한 허용 필드만 추출하고, 안전한 파서가 없으면 확인 불가로 둔다.
 - 다음은 기본으로 금지한다: `docker inspect` 전체 출력(`--format`으로 필요한 필드만 허용), `env`/`printenv`/`docker exec env` 전체 출력, `.env`나 인증 설정 파일 전체 읽기, `ps`의 전체 명령 인자 출력(`comm`만 쓰고 `args`/`cmd`는 쓰지 않음), processlist의 `INFO` 컬럼, slow log의 SQL 줄과 `QUERY_SAMPLE_TEXT`(`references/mysql.md` 6절).
 - DB 접속은 `--defaults-extra-file` 또는 `~/.my.cnf`로만 한다. 비밀번호를 명령줄에 쓰지 않는다. 접속 방식이 등록되지 않았으면 DB 항목을 확인 불가로 처리한다.
 - IP와 계정은 판정에 필요한 만큼만, 가능하면 마스킹해서 적는다(예: `203.0.113.x`).

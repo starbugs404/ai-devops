@@ -39,6 +39,7 @@ __ps=("${PIPESTATUS[@]}"); echo "[pipestatus] ${__ps[*]}"' </dev/null 2>&1 1>&3 
 ```
 
 - chk 안의 명령은 별도 bash에서 돈다. 프리앰블에서 정한 변수(예: `MYSQL`)는 `export`해야 chk 안에서 보인다.
+- 로그 점검은 `safe-output.md`의 함수를 프리앰블 뒤에 넣고 `export -f safe_log_summary`한다. 로그 생산 명령과 필터를 같은 원격 chk 안에서 실행한다. 원문을 로컬 도구 출력으로 받은 뒤 필터링하지 않는다.
 - `TO_K`는 `timeout`이 `-k`(제한 시간이 지나도 안 끝나면 2초 뒤 강제 종료)를 지원하면 `-k 2s`, 아니면 빈 값이다. CentOS 6(coreutils 8.4)의 `timeout`은 `-k`가 없어서, `timeout -k`를 그대로 쓰면 모든 chk가 `exit=125`와 `[stderr] timeout: invalid option -- 'k'`로 실패한다. chk 안에서 `timeout`을 직접 쓸 때도 `timeout $TO_K 30s …`처럼 따옴표 없이 써서, 빈 값이면 사라지게 한다. `-k`가 없으면 제한 시간에 TERM만 보내고 강제 종료(KILL)는 하지 않는다.
 - `LC_ALL=C`는 `free`, `vmstat`, `date` 출력이 서버 로캘(한국어 등)에 따라 바뀌어 파싱이 틀어지는 것을 막는다. 그래서 chk 안에서 `locale`을 실행하면 항상 `C`가 나온다. 서버의 로캘은 `audit.md` 4.1처럼 `localectl status`나 `/etc/locale.conf`·`/etc/default/locale`에서 읽는다.
 
@@ -60,6 +61,7 @@ CMD
 | `[stderr] ...` | 표준 오류 | 버리지 않고 판정 근거로 씀 |
 
 - `[pipestatus]`는 명령의 **마지막 파이프라인**만 반영한다. 한 chk에 명령을 여러 개 넣으면 앞 명령이 실패해도 `[pipestatus] 0`이 나올 수 있다. 판정에 쓰는 명령마다 `|| echo "[fail] <이름> rc=$?"`를 붙이거나, 파이프라인이면 chk를 나눠 마지막 줄에 둔다.
+- 첫 값뿐 아니라 **모든 단계**를 확인한다. 중간 파서나 TLS 검증이 실패하면 뒤의 명령이 성공해도 확인 불가 또는 해당 검증 실패다. 일반적인 grep 무매칭(1) 예외를 파서 오류나 TLS 오류에 적용하지 않는다.
 - `ls ... | wc -l`, `cmd | grep -c`처럼 앞단이 실패해도 뒷단이 `0`을 출력하는 경우가 있다. 출력값보다 `[pipestatus]` 첫 값을 먼저 본다. 0이 아니면 그 `0`은 측정값이 아니다.
 - 필터 파이프라인 앞단에 `2>&1`을 붙이지 않는다. 오류 메시지가 grep에 걸러져 사라진다. 예외는 정보를 stderr로 내는 명령(`docker logs`, `nginx -v`, `nginx -V`)이다. 이때는 `2>&1`이 필요하고, 명령 자체의 실패는 `[pipestatus]` 첫 값으로 가린다.
 - chk의 표준입력은 `/dev/null`이다. `bash -s`가 스크립트를 표준입력에서 읽기 때문에, 표준입력을 읽는 명령이 나머지 스크립트를 먹어 버리는 것을 막는다. `docker exec -i`, `ssh`처럼 표준입력을 쓰는 명령은 넣지 않는다.

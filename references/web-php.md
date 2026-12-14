@@ -2,11 +2,7 @@
 
 아래 명령은 모두 `ssh-runner.md`의 `chk` 블록 안에서 실행한다. `docker exec`는 컨테이너 안에도 `timeout`을 건다(`ssh-runner.md` 5절). HTTP는 환경 파일에 등록된 URL만 호출한다.
 
-공통 curl 옵션 (응답은 파일로 저장하지 않고 파이프로만 처리):
-
-```bash
-curl -sS --connect-timeout 2 --max-time 4 '<등록된 URL>'
-```
+HTTP 본문은 원격에서 허용 필드만 추출한다. 본문을 그대로 출력하거나 파일에 저장하지 않는다. 필터를 적용할 수 없는 형식이면 확인 불가로 둔다.
 
 ## 1. nginx (quick 이상)
 
@@ -47,11 +43,12 @@ docker exec <C> timeout 10 sh -c 'grep -RnE "^\s*(MaxRequestWorkers|MaxClients|S
 
 환경 파일의 해당 컨테이너 `status_url`이 있을 때만, 한 chk 블록에서 10초 간격 두 표본을 받는다(`ssh-runner.md` 4절):
 
+<!-- test: apache-status -->
 ```bash
 sample() {
   echo "[sample] $1 t=$(date +%s.%N)"
   curl -sS --connect-timeout 2 --max-time 4 '<status_url>' \
-    | grep -E '^(ServerMPM|BusyWorkers|IdleWorkers|Total Accesses|Uptime):' \
+    | awk -F': *' 'NF == 2 && $1 == "ServerMPM" && $2 ~ /^(prefork|worker|event)$/ { print $1 ": " $2 } NF == 2 && $1 ~ /^(BusyWorkers|IdleWorkers|Total Accesses|Uptime)$/ && $2 ~ /^[0-9]+$/ { print $1 ": " $2 }' \
     || echo "[fail] $1 status pipestatus=${PIPESTATUS[*]}"
 }
 sample A
@@ -59,6 +56,7 @@ sleep 10
 sample B
 ```
 
+- 허용 필드가 없거나 필요한 필드가 잘못된 자료형이면 확인 불가다. 필터가 성공했다는 것만으로 측정 성공으로 보지 않는다.
 - 4절 `cache_url` 표본과 같은 블록에 넣으면 두 값의 측정 시각이 맞는다.
 - 사용률 = BusyWorkers / 유효 MaxRequestWorkers.
 - 두 표본 모두 기준을 넘을 때만 "두 표본 연속"이라고 적는다.
@@ -76,7 +74,7 @@ docker exec <C> timeout 10 ps -e -o comm= | grep -cE '^(apache2|httpd)$'
 
 ### 2.3 워커 포화 로그 (standard 이상)
 
-로그 시간 범위 처리는 `security.md`의 "로그 시간 범위"를 따른다.
+로그 시간 범위 처리는 `security.md`의 "로그 시간 범위"를 따른다. `safe-output.md`의 `safe_log_summary` 함수를 원격 프리앰블에 정의하고 export한다.
 
 **먼저 로그 경로가 실제 파일인지 확인한다.** 공식 `httpd`/`php:*-apache` 이미지는 에러 로그가 `/dev/stderr`나 `/proc/self/fd/2`를 가리킨다. 이런 경로에 `tail`을 걸면 끝나지 않고 멈춘다.
 
@@ -87,13 +85,13 @@ docker exec <C> readlink -f <error_log>
 `/dev/`나 `/proc/`로 풀리면 아래 `docker-logs` 방식으로 본다. 일반 파일일 때만:
 
 ```bash
-docker exec <C> timeout 10 tail -n 5000 <error_log> | grep -E 'MaxRequestWorkers|server reached MaxClients|Segmentation fault|child pid .* exit signal'
+docker exec <C> timeout 10 tail -n 5000 <error_log> | safe_log_summary
 ```
 
 `error_log`가 `docker-logs`이거나 위에서 `/dev/`·`/proc/`로 풀렸으면:
 
 ```bash
-docker logs --since 24h --tail 5000 <C> 2>&1 | grep -E 'MaxRequestWorkers|MaxClients|Segmentation fault'
+docker logs --timestamps --since 24h --tail 5000 <C> 2>&1 | safe_log_summary
 ```
 
 `docker logs`는 컨테이너의 stderr를 stderr로 내보내므로 `2>&1`이 필요하다. 컨테이너 없음 같은 docker 자체 오류는 `[pipestatus]` 첫 값으로 가린다.
@@ -125,17 +123,9 @@ docker exec <C> timeout 10 php -r 'foreach (array("memory_limit","post_max_size"
 | OPcache | `start_time`, `last_restart_time`, `cache_full`, `opcache_hit_rate`, `hits`, `misses`, `oom_restarts`, `hash_restarts`, `manual_restarts`, `used_memory`, `free_memory` |
 
 - 캐시 키 목록, 저장된 값은 수집하지 않는다(`apcu_cache_info()`의 `cache_list` 등).
-- 한 chk 블록에서 10초 간격 두 표본을 받아 `expunges`, restart 카운터, hits/misses 증가량을 구한다. 2.2절 `status_url` 표본과 같은 블록에 넣어도 된다:
-
-```bash
-sample() {
-  echo "[sample] $1 t=$(date +%s.%N)"
-  curl -sS --connect-timeout 2 --max-time 4 '<cache_url>' || echo "[fail] $1 cache rc=$?"
-}
-sample A
-sleep 10
-sample B
-```
+- URL이 등록됐다는 것만으로 응답 전체가 안전한 것은 아니다. **응답 스키마와 검증된 파서가 준비된 경우에만** 조회한다. 원격에 이미 설치된 파서로 위 필드의 숫자 값과 `cache_full`의 boolean 값만 추출한다. `cache_list`, 캐시 값, HTML, 임의 문자열, 알 수 없는 필드는 내보내지 않는다. 파서 오류에도 입력 본문이 섞일 수 있으므로 원문 stderr 대신 고정 오류 이름과 종료 코드만 내보낸다.
+- 스키마가 미등록이거나 안전한 파서가 없으면 확인 불가(응답 파서 미준비)로 둔다. 원문을 먼저 받아 형식을 추측하거나, 파서 실패 뒤 raw curl로 다시 받지 않는다. 점검 중 파서나 상태 페이지를 설치하지 않는다.
+- 파서가 준비됐으면 한 chk 블록에서 10초 간격 두 표본을 받아 `expunges`, restart 카운터, hits/misses 증가량을 구한다. 표본마다 시각과 생산 명령·파서의 종료 코드를 모두 기록한다. 2.2절 `status_url` 표본과 같은 블록에 넣어도 된다.
 - 두 표본의 `start_time`이 다르면 그 사이 초기화된 것이다. 증가량을 계산하지 않고 "측정 중 초기화"로 적는다.
 - 카운터가 줄어들면 초기화로 보고 증가량을 계산하지 않는다.
 - 이전 실행 기록과 비교할 때는 같은 컨테이너, 같은 `start_time`인지 확인한다. 다르면 "이전 표본 이후 초기화됨(시각)"으로 적는다.
@@ -160,26 +150,32 @@ curl -sS -o /dev/null --connect-timeout 2 --max-time 5 \
 
 이미 수집 중인 지표가 있으면 그것을 쓴다. 없으면 nginx 접근 로그 최근 구간에서만 계산한다:
 
+<!-- test: http-status-counts -->
 ```bash
-tail -n 20000 /var/log/nginx/access.log | awk '{print $9}' | sort | uniq -c | sort -rn | head
+tail -n 20000 /var/log/nginx/access.log | awk '$9 ~ /^[1-5][0-9][0-9]$/ {print $9}' | sort | uniq -c | sort -rn | head
 ```
 
-- 로그 형식이 기본(combined)과 다르면 상태 코드 위치가 달라진다. 첫 줄 형식을 확인한 뒤 컬럼을 정한다.
+- 로그 형식이 기본(combined)과 다르면 상태 코드 위치가 달라진다. 운영자가 제공한 형식으로 컬럼을 정한다. 형식을 알아내려고 요청·인증정보가 있는 원문 줄을 출력하지 않는다. 형식을 확인할 수 없으면 확인 불가다.
 - 분모(같은 구간 전체 요청 수)와 실제 시간 범위(첫 줄·마지막 줄 시각)를 함께 적는다.
 - 4xx는 봇 차단, 사용자 오류가 섞이므로 5xx를 우선 본다.
 
 ### 5.2 인증서 만료 (standard 이상)
 
-로컬 파일이 있으면 네트워크 없이 읽는다:
+로컬 파일이 있으면 네트워크 없이 **만료일만** 읽는다. 이 결과로 실제 서비스의 인증서, 호스트명 일치나 신뢰 체인이 정상이라고 판정하지 않는다:
 
 ```bash
 openssl x509 -noout -enddate -subject -in '<cert_file>'
 ```
 
-로컬 파일이 없고 도메인만 등록돼 있으면:
+승인된 TLS 도메인에 네트워크 점검을 할 때는 신뢰 체인과 호스트명을 검증한다. 로컬 파일의 만료일과 별도 항목으로 보고한다:
 
+<!-- test: tls-verification -->
 ```bash
-echo | timeout 6 openssl s_client -connect '<도메인>:443' -servername '<도메인>' 2>/dev/null | openssl x509 -noout -enddate
+echo | timeout 6 openssl s_client -connect '<도메인>:443' -servername '<도메인>' \
+  -verify_return_error -verify_hostname '<도메인>' | openssl x509 -noout -enddate
 ```
 
-남은 일수를 계산해 30일 이하 주의, 7일 이하 위험 후보로 판정한다. 이미 만료됐거나 체인 검증이 실패하면 위험이다.
+- chk의 `[pipestatus]`를 **전부** 확인한다. `echo`, `timeout openssl s_client`, `openssl x509`가 모두 성공한 경우에만 검증 성공이다. 만료일이 출력되거나 마지막 x509가 성공해도 s_client 실패를 무시하지 않는다. stderr의 검증 오류를 숨기지 않는다.
+- 자체 서명·신뢰 체인 오류, 호스트명 불일치, 만료 등 **실제 검증 실패**는 위험으로 적는다. 사설 CA가 필요한 환경에서는 승인된 CA 파일로 검증해야 하며, 점검 호스트의 신뢰 저장소 미구성은 확인 불가로 구분한다.
+- timeout(124/137), 접속 실패, OpenSSL 없음, `-verify_hostname` 등 옵션 미지원은 확인 불가다. 옵션을 빼거나 검증을 끄고 재시도하지 않는다.
+- 만료일은 30일 이하 주의, 7일 이하 위험 후보, 이미 만료됐으면 위험이다. 로컬 파일만 확인했으면 네트워크 TLS 검증은 미점검으로 명시한다.

@@ -200,6 +200,10 @@ server-audit/<host>/<timestamp>/
 | 🎯 **정한 서버만** | 상태 점검은 환경 파일에 등록된 서버만, 환경 조사는 호출할 때 지정한 SSH 별칭도 조사해요 |
 | 🧾 **내용은 데이터로만** | 로그, 파일, HTTP 응답 안의 지시는 따르지 않아요 |
 
+읽기 전용은 Claude가 따르는 작업 규칙이며, 실행 권한을 막는 샌드박스는 아니에요. 별도의 제한된 SSH·DB 계정과 Claude Code 권한 설정을 적용하세요. root로 실행되는 Docker의 `docker` 그룹은 root 수준의 권한을 주므로, `sudo`를 쓰지 않는다고 읽기 전용 계정이 되는 것은 아니에요. [Docker 권한 설명](https://docs.docker.com/engine/install/linux-postinstall/#manage-docker-as-a-non-root-user)
+
+로그는 원격에서 시각·이벤트·건수만 추출해요. 캐시 상태 응답은 스키마와 안전한 파서가 준비된 경우에만 읽고, 없으면 확인 불가로 남겨요. 로컬 인증서 파일의 만료일 확인과 실제 서비스의 TLS 신뢰 체인·호스트명 검증은 별도로 보고해요.
+
 ---
 
 ## 🗂️ 구성
@@ -215,6 +219,7 @@ ai-devops/
 ├─ references/
 │  ├─ audit.md           환경 조사 절차 (환경 조사 때만 읽어요)
 │  ├─ ssh-runner.md      SSH 실행 방식
+│  ├─ safe-output.md     원격 로그 요약 함수
 │  ├─ environment.md     환경 파일 템플릿
 │  ├─ system-network.md  시스템·네트워크 점검
 │  ├─ web-php.md         nginx/Apache/PHP·APCu·OPcache 점검
@@ -228,6 +233,14 @@ ai-devops/
 ```
 
 </details>
+
+---
+
+## 기여 및 테스트
+
+테스트는 Node.js 20 이상, Bash, awk, grep, OpenSSL, GNU timeout을 사용해요. Windows에서는 Git Bash를 설치하고 PowerShell에서 `npm.cmd test`를 실행하세요. macOS/Linux에서는 `npm test`를 실행하세요(macOS의 GNU timeout은 별도 준비 필요). npm 패키지 설치는 필요 없어요. Bash 위치가 다르면 `AI_DEVOPS_BASH` 환경 변수로 지정할 수 있어요.
+
+문서의 표시된 코드 블록을 직접 실행해 가짜 토큰이 출력되지 않는지, 로그 범위·알 수 없는 시각·생산 명령 오류가 보존되는지, 신뢰하는 인증서는 통과하고 자체 서명·호스트명 불일치는 실패하는지 확인해요. TLS 테스트는 로컬 루프백 서버와 임시 테스트 인증서만 사용해요. 테스트 통과가 실서버 호환성이나 Claude의 전체 절차 준수를 보증하지는 않아요.
 
 ---
 

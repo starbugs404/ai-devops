@@ -1,0 +1,188 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const tls = require('node:tls');
+const { test, before, after } = require('node:test');
+
+const root = path.resolve(__dirname, '..');
+const bash = process.env.AI_DEVOPS_BASH || (process.platform === 'win32'
+  ? path.join(process.env.ProgramFiles || 'C:/Program Files', 'Git/bin/bash.exe')
+  : 'bash');
+let fixtureDir;
+let fixtureParent;
+
+function example(file, name) {
+  const markdown = fs.readFileSync(path.join(root, file), 'utf8');
+  const marker = `<!-- test: ${name} -->`;
+  const start = markdown.indexOf(marker);
+  assert.notEqual(start, -1, `Missing example ${name}`);
+  const match = markdown.slice(start + marker.length).match(/^\s*```bash\r?\n([\s\S]*?)\r?\n```/);
+  assert.ok(match, `Missing Bash block for ${name}`);
+  return match[1].replace(/\r\n/g, '\n');
+}
+
+function run(script, extraEnv = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bash, ['--noprofile', '--norc', '-o', 'pipefail', '-c', script], {
+      cwd: fixtureDir || root,
+      env: { ...process.env, LC_ALL: 'C', MSYS_NO_PATHCONV: '1', ...extraEnv },
+      windowsHide: true,
+      timeout: 15000,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (code, signal) => resolve({ code, signal, stdout, stderr }));
+  });
+}
+
+function fixture(name, content) {
+  fs.writeFileSync(path.join(fixtureDir, name), content);
+}
+
+before(async () => {
+  fixtureParent = fs.realpathSync(os.tmpdir());
+  fixtureDir = fs.mkdtempSync(path.join(fixtureParent, 'ai-devops-tests-'));
+  const tools = await run('command -v awk grep openssl timeout');
+  assert.equal(tools.code, 0, tools.stderr);
+});
+
+after(() => {
+  if (fixtureDir) {
+    assert.equal(path.dirname(path.resolve(fixtureDir)), fixtureParent);
+    assert.ok(path.basename(fixtureDir).startsWith('ai-devops-tests-'));
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
+  }
+});
+
+test('log summaries retain timestamps and events without request, cookie, SQL, or multiline secrets', async () => {
+  fixture('events.log', [
+    '2026/12/14 12:00:00 [error] upstream timed out, request: GET /?token=FAKE_TOKEN_1',
+    '2026-12-14T12:01:02.123456789Z PHP Fatal Cookie: session=FAKE_COOKIE_2',
+    '2026-12-14T12:02:03+09:00 [crit] MaxRequestWorkers SQL=FAKE_SQL_3',
+    'Authorization: Bearer FAKE_MULTILINE_4',
+    '[Mon Dec 14 12:03:00 2026] Segmentation fault FAKE_APACHE_5',
+    '2026-12-14T12:04:00Z normal request FAKE_UNRELATED_6',
+  ].join('\n') + '\n');
+  const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ntail -n 5000 events.log | safe_log_summary');
+  assert.equal(result.code, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|Authorization|Cookie|SQL=|request:/);
+  assert.match(result.stdout, /lines=6 unknown_timestamps=2/);
+  assert.match(result.stdout, /first=2026\/12\/14 12:00:00/);
+  assert.match(result.stdout, /last=2026-12-14T12:04:00Z/);
+  assert.match(result.stdout, /event=2026\/12\/14 12:00:00 upstream_timeout count=1/);
+  assert.match(result.stdout, /event=unknown segfault count=1/);
+});
+
+test('empty logs and failed log producers remain distinguishable', async () => {
+  const helper = example('references/safe-output.md', 'safe-log-summary');
+  const empty = await run(helper + '\nprintf "" | safe_log_summary');
+  assert.equal(empty.code, 0, empty.stderr);
+  assert.equal(empty.stdout.trim(), 'lines=0 unknown_timestamps=0');
+  const failed = await run(helper + '\n(false | safe_log_summary); exit $?');
+  assert.equal(failed.code, 1);
+  assert.match(failed.stdout, /lines=0/);
+});
+
+test('kernel summaries retain OOM and I/O signals without copying process text', async () => {
+  fixture('kernel.log', '2026-12-14T12:00:00+0900 kernel: Out of memory: Killed process FAKE_KERNEL\n[Mon Dec 14 12:00:00 2026] I/O error FAKE_DEVICE\n');
+  const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat kernel.log | safe_log_summary');
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /event=2026-12-14T12:00:00\+0900 oom count=1/);
+  assert.match(result.stdout, /event=unknown io_error count=1/);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_/);
+});
+
+test('exported log helper works inside the documented chk runner and preserves producer failure', async () => {
+  const runnerDoc = fs.readFileSync(path.join(root, 'references/ssh-runner.md'), 'utf8');
+  const preamble = runnerDoc.split('## 2. 프리앰블')[1].match(/```bash\r?\n([\s\S]*?)\r?\n```/)[1];
+  const result = await run(preamble + '\n' + example('references/safe-output.md', 'safe-log-summary') + "\nchk 'missing-log' 5 <<'CMD'\nfalse | safe_log_summary\nCMD\n");
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /\[pipestatus\] 1 0/);
+});
+
+test('logrotate inspection returns counts without postrotate authentication headers', async () => {
+  fixture('logrotate.conf', '/var/log/example.log {\npostrotate\ncurl -H "Authorization: Bearer FAKE_ROTATE_TOKEN" https://example.invalid\nendscript\n}\n');
+  const command = example('references/security.md', 'logrotate-counts')
+    .replace('/etc/logrotate.d/* /etc/logrotate.conf', 'logrotate.conf');
+  const result = await run(command);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '1');
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|Authorization|curl/);
+});
+
+test('anacron inspection drops comments and malformed values', async () => {
+  fixture('anacrontab', 'START_HOURS_RANGE=3-7 # FAKE_COMMENT\nRANDOM_DELAY=10 # FAKE_OTHER\nRANDOM_DELAY=FAKE_INVALID\nOTHER=FAKE_IGNORED\n');
+  const command = example('references/security.md', 'anacron-values').replace('/etc/anacrontab', 'anacrontab');
+  const result = await run(command);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, 'START_HOURS_RANGE=3-7\nRANDOM_DELAY=10\n');
+});
+
+test('Apache status samples accept typed metrics and discard unknown or malformed fields', async () => {
+  fixture('status.txt', 'ServerMPM: event\nBusyWorkers: 12\nIdleWorkers: FAKE_SECRET\nUptime: 123\nTotal Accesses: 42:FAKE_EXTRA\nCookie: FAKE_COOKIE\n');
+  const result = await run('curl() { cat status.txt; }\nsleep() { :; }\n' + example('references/web-php.md', 'apache-status'));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /ServerMPM: event/);
+  assert.equal((result.stdout.match(/BusyWorkers: 12/g) || []).length, 2);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|IdleWorkers:|Total Accesses:/);
+});
+
+test('access-log aggregation emits only valid HTTP status codes', async () => {
+  fixture('access.log', 'a b c d e f g h 200 FAKE_REQUEST\na b c d e f g h 503 FAKE_REQUEST\na b c d e f g h FAKE_TOKEN\n');
+  const result = await run(example('references/web-php.md', 'http-status-counts').replace('/var/log/nginx/access.log', 'access.log'));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /1 200/);
+  assert.match(result.stdout, /1 503/);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_/);
+});
+
+test('TLS example accepts a trusted matching certificate and rejects untrusted or wrong-host certificates', async t => {
+  const generated = await run("openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout key.pem -out cert.pem -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost'");
+  assert.equal(generated.code, 0, generated.stderr);
+  const sockets = new Set();
+  const server = tls.createServer({
+    key: fs.readFileSync(path.join(fixtureDir, 'key.pem')),
+    cert: fs.readFileSync(path.join(fixtureDir, 'cert.pem')),
+  }, socket => socket.end());
+  server.on('connection', socket => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  server.on('tlsClientError', () => {});
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    for (const scenario of [
+      { name: 'trusted matching host', host: 'localhost', trust: true, success: true },
+      { name: 'untrusted self-signed certificate', host: 'localhost', trust: false, success: false },
+      { name: 'trusted certificate for wrong host', host: 'wrong.invalid', trust: true, success: false },
+    ]) {
+      await t.test(scenario.name, async () => {
+        let command = example('references/web-php.md', 'tls-verification')
+          .replace('<도메인>:443', `127.0.0.1:${server.address().port}`)
+          .replaceAll('<도메인>', scenario.host);
+        if (scenario.trust) command = command.replace('-verify_return_error', '-CAfile cert.pem -verify_return_error');
+        const result = await run('unset SSL_CERT_FILE SSL_CERT_DIR\n' + command + '\nstatus=("${PIPESTATUS[@]}"); printf "PIPESTATUS=%s\\n" "${status[*]}"');
+        assert.equal(result.code, 0, result.stderr);
+        const statuses = result.stdout.match(/PIPESTATUS=([0-9 ]+)/)[1].trim().split(' ').map(Number);
+        if (scenario.success) {
+          assert.deepEqual(statuses, [0, 0, 0], result.stderr);
+          assert.match(result.stdout, /notAfter=/);
+        } else {
+          assert.notEqual(statuses[1], 0, result.stdout + result.stderr);
+          assert.match(result.stderr, /verify error|certificate verify failed/i);
+          if (scenario.trust) assert.match(result.stderr, /hostname mismatch/i);
+        }
+      });
+    }
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

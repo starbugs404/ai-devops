@@ -2,6 +2,8 @@
 
 아래 명령은 모두 `ssh-runner.md`의 `chk` 블록 안에서 실행한다. 시간 제한과 종료 코드(`[pipestatus]`) 표시는 chk가 맡는다. 기준은 `thresholds.md`를 따른다.
 
+커널 로그를 읽는 호출은 `safe-output.md`의 `safe_log_summary` 함수를 원격 프리앰블에 정의하고 export한다. 로그 원문은 도구 출력으로 보내지 않는다.
+
 ## 1. 기본 리소스 (quick 이상)
 
 ```bash
@@ -109,7 +111,7 @@ who | awk '$NF ~ /^\(.*\)$/ { h = $NF; gsub(/[()]/, "", h); c[h]++ } END { for (
 ```bash
 uptime -s                                   # 부팅 시각
 id -nG                                      # root, adm, systemd-journal 포함 여부
-journalctl -k -b -n 3 --no-pager            # 이번 부팅의 커널 로그가 보여야 한다
+journalctl -k -b -n 3 -o short-iso --no-pager | safe_log_summary
 ```
 
 - 다음 중 하나면 **저널 읽기 불가**다: 출력에 `Hint: You are currently not seeing messages`, `No journal files were opened`, `insufficient permissions`가 있음 / 커널 로그가 한 줄도 없고 그룹에 root·adm·systemd-journal이 없음 / `journalctl` 없음(127).
@@ -121,19 +123,18 @@ journalctl -k -b -n 3 --no-pager            # 이번 부팅의 커널 로그가 
 저널을 읽을 수 있을 때:
 
 ```bash
-journalctl -k --since '24 hours ago' --no-pager \
-  | grep -iE 'out of memory|oom-kill|killed process|i/o error|blk_update_request' | tail -20
+journalctl -k --since '24 hours ago' -o short-iso --no-pager | safe_log_summary
 ```
 
 저널 읽기 불가면 `dmesg`로 대체한다:
 
 ```bash
-dmesg -T | grep -iE 'out of memory|oom-kill|killed process|i/o error|blk_update_request' | tail -20
+dmesg -T | safe_log_summary
 ```
 
 - `dmesg`는 이번 부팅 기록만 있고 시각이 부정확할 수 있다고 적는다. `kernel.dmesg_restrict=1`이면 권한 오류가 난다(`[pipestatus]` 첫 값이 0이 아님).
 - 둘 다 안 되면 확인 불가다. "기록 없음"으로 쓰지 않는다.
-- 저널(또는 dmesg)을 실제로 읽었고 `[pipestatus]`가 `0 1 0`(읽기 성공, 일치 없음)일 때만 "최근 24시간 기록 없음"으로 적는다.
+- 저널 읽기 권한과 최근 24시간 범위가 확인되고 파이프라인이 모두 성공했을 때만 OOM·I/O 이벤트 없음으로 적는다. 요약에 시각 unknown이 있거나 dmesg만 읽었으면 최근 24시간을 보증하지 않는다. dmesg의 부팅 범위·날짜 형식 제한은 확인 불가로 남긴다.
 
 ## 3. 파일 디스크립터 (standard 이상)
 
