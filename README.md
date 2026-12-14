@@ -91,7 +91,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 
 💬 "서버 점검해줘"처럼 말로 해도 상태 점검이 시작돼요. 환경 조사는 직접 요청했을 때만 해요.
 
-🖥️ 서버를 적지 않으면 `server-env.md`에 등록된 서버를 모두 점검해요. `server-env.md`에 등록되지 않은 서버는 지정해도 점검하지 않고 등록하라고 알려 줘요.
+🖥️ 서버를 적지 않으면 `server-env.md`에 등록된 서버 중에서 점검할 서버를 고르는 화면이 떠요. 여러 대를 고를 수 있어요. 등록된 서버가 1대면 바로 점검하고, 예약 실행처럼 답할 수 없을 때는 모두 점검해요. `server-env.md`에 등록되지 않은 서버는 지정해도 점검하지 않고 등록하라고 알려 줘요.
 
 > [!NOTE]
 > 피크 시간(`PEAK_HOURS`)에는 어떤 모드를 요청해도 `quick`으로 낮춰 점검해요. 피크 시간이 정해져 있지 않으면 시작하기 전에 한 번 물어봐요.
@@ -104,10 +104,10 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 
 ### 🩺 상태 점검
 
-- **🖥️ 시스템**: load, CPU, 메모리, 디스크, FD, 네트워크 연결 상태, TIME_WAIT가 어느 포트·DB 서버에 몰렸는지, 출발 포트 예약 여부
+- **🖥️ 시스템**: load, CPU, 메모리, 디스크, FD, 터미널에 붙어 CPU를 잡고 도는 프로세스·D 상태 프로세스, 로그인 세션, 네트워크 연결 상태, TIME_WAIT가 어느 포트·DB 서버에 몰렸는지, 출발 포트 예약 여부
 - **🐳 Docker**: 컨테이너 상태
 - **🌐 웹·PHP**: nginx, Apache 워커, APCu/OPcache
-- **🗄️ MySQL**: 연결·복제, 잠금, 버퍼 풀, 장시간 쿼리
+- **🗄️ MySQL**: 연결·복제, 잠금, 버퍼 풀, 장시간 쿼리, slow log 요약(시간대별 건수·가장 오래 걸린 시간, 쿼리 원문은 출력 안 함), 느린 쿼리 패턴(deep)
 - **🔐 로그·보안**: 에러 로그, 로그 회전, 로그인 이력, 업로드 폴더의 의심 파일
 - **📈 누적 카운터**: 10초 간격으로 두 번 재서 증가량으로 판단해요
 
@@ -139,6 +139,8 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 정상 항목 (8건): CPU, load, swap, inode, nginx, 컨테이너 상태 ×3 (web1~3)
 
 조치는 제안만 하고 실행하지 않아요.
+
+상세 보고서나 파일로 남길 보고서를 요청하면 요약·대상 정보·전체 항목·우선 조치·확인 필요를 나눠 정리하는 [상세 보고서 형식](templates/report-detailed.md)도 있어요. [예시 보기](templates/examples/report-detailed-web01.md) HTML로 달라고 하면 같은 내용을 외부 리소스 없이 파일 하나로 변환한 HTML도 만들어요.
 
 </details>
 
@@ -224,7 +226,10 @@ ai-devops/
 │  ├─ mysql.md           MySQL 점검
 │  ├─ security.md        로그·보안 점검
 │  └─ thresholds.md      판정 임계값
-└─ templates/report.md   상태 점검 보고서 형식
+└─ templates/
+   ├─ report.md          상태 점검 보고서 형식
+   ├─ report-detailed.md 상세 보고서 형식
+   └─ examples/          상세 보고서 예시
 ```
 
 </details>

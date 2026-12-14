@@ -2,4 +2,5 @@
 server-env.md
 server-audit/
 health-history/
+reports/
 *.raw

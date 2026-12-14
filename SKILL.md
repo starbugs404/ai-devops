@@ -18,11 +18,17 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 대상 환경: Linux, 호스트 nginx, Docker 안의 Apache(mod_php), PHP 5/7/8, APCu/OPcache, MySQL 5.7/8.x.
 
-호출 예: `/ai-devops quick`, `/ai-devops standard`, `/ai-devops deep`, `/ai-devops quick web01`, `/ai-devops standard web01 web02`, `/ai-devops inventory web01`, `/ai-devops plan web01`, `/ai-devops compare web01 web02`. 인자가 없으면 상태 점검 `standard`로 요청된 것으로 본다.
+호출 예: `/ai-devops quick`, `/ai-devops standard`, `/ai-devops deep`, `/ai-devops quick web01`, `/ai-devops standard web01 web02`, `/ai-devops inventory web01`, `/ai-devops plan web01`, `/ai-devops compare web01 web02`. 인자가 없으면 상태 점검 `standard`로 요청된 것으로 보고, 점검할 서버는 사용자가 고르게 한다(아래 "점검 대상 서버").
 
 **점검 대상 서버** (상태 점검):
 - 모드 뒤에 서버를 적으면 그 서버만 점검한다(`/ai-devops quick web01`). 여러 대를 적으면 적은 순서대로 한 대씩 점검한다(`/ai-devops standard web01 web02`).
-- 서버를 적지 않으면 환경 파일에 등록된 서버를 모두 점검한다.
+- 서버를 적지 않으면(인자 없음, 또는 `/ai-devops quick`처럼 모드만 적음) 점검을 시작하기 전에 환경 파일에 등록된 서버를 선택지로 보여 주고 점검할 서버를 고르게 한다.
+  - 선택 화면(Claude Code의 질문 도구 `AskUserQuestion`)을 쓸 수 있으면 그것으로 묻고, 여러 대를 고를 수 있게 한다. 쓸 수 없으면 등록된 서버 목록을 글로 보여 주고 묻는다.
+  - 한 질문의 선택지는 4개까지다(직접 입력 칸은 따로 붙는다). 등록된 서버가 2~4대면 서버 이름(`host`)을 그대로 선택지로 쓰고 설명에 `role`을 적는다. 5대 이상이면 "전체"와 `role`별 묶음을 합쳐 4개까지 보여 주고(묶음이 3개를 넘으면 서버가 많은 순으로 3개), 특정 서버는 직접 입력으로 받는다. 직접 입력한 이름도 아래 `host` 일치 규칙을 따른다.
+  - 등록된 서버가 1대면 묻지 않고 그 서버를 점검한다.
+  - 1절의 피크 시간·deep 허용 질문이 있으면 같은 화면에서 함께 묻는다(1절 "한 번만 묻기").
+  - 답을 받을 수 없는 실행(예약 실행 등)에서는 묻지 않고 등록된 서버를 모두 점검한다.
+  - 점검 대상을 정한 근거(호출 인자, 사용자 선택, 답을 받을 수 없어 전체)를 보고서 "점검 메모"에 적는다.
 - 모드 없이 서버만 적으면(`/ai-devops web01`) 그 서버를 `standard`로 요청한 것으로 본다.
 - 서버 이름은 환경 파일의 `host` 값과 정확히 같아야 한다. 등록되지 않은 이름은 점검하지 않고, 보고서 "운영자 확인 필요"에 그 이름과 등록된 서버 목록을 적어 환경 파일에 추가하라고 알린다. 함께 적은 서버 중 등록된 서버는 계속 점검한다. 지정한 서버가 모두 등록되지 않았으면 점검을 시작하지 않는다.
 - 말로 요청해도("web01만 quick으로 점검해줘") 같은 규칙을 따른다.
@@ -44,10 +50,11 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 - 캐시 초기화, 상태 페이지(mod_status 등) 활성화
 - `sudo` 권한 상승. 권한이 없으면 **확인 불가**로 기록한다.
 
-허용되는 예외는 아래 세 가지뿐이다.
+허용되는 예외는 아래 네 가지뿐이다.
 - MySQL 세션 한정 설정: `SET SESSION TRANSACTION READ ONLY`, `SET SESSION MAX_EXECUTION_TIME=...`
 - 사용자가 지정한 점검 이력 디렉터리(환경 파일의 `HISTORY_DIR`)에 결과 요약을 저장하는 것. `HISTORY_DIR`는 **Claude Code가 실행되는 로컬 PC의 경로**로만 해석한다(상대 경로면 작업 폴더 기준). 서버 경로처럼 보이는 값이어도 점검 대상 서버에는 저장하지 않는다. 지정되지 않았으면(`none`) 아무것도 저장하지 않는다.
 - 환경 조사 산출물을 `references/audit.md` 2.1의 위치에 저장하는 것.
+- 상세 보고서 파일을 저장하는 것. 사용자가 보고서 파일을 요청했을 때만, **Claude Code가 실행되는 로컬 PC**에 저장한다. 로컬 `HISTORY_DIR`이 있으면 `<HISTORY_DIR>/reports/`, 없으면 작업 폴더의 `reports/`다. 점검 대상 서버에는 저장하지 않는다. HTML 파일도 같은 조건으로만 만든다(`templates/report-detailed.md`의 HTML 규칙).
 
 ### 0.2 부수 효과가 있는 검증 명령
 `nginx -t`, `apachectl -t`, `apachectl -M`, `apachectl -V`(배포판에 따라 설정을 로드함)는 설정을 파싱하면서 로그 파일을 열거나 모듈을 초기화할 수 있다. **기본 실행에서 제외한다.** 환경 파일에 `ALLOW_CONFIG_TEST=yes`가 있을 때만 실행한다. MPM과 설정값은 설정 파일을 읽어서 확인한다(`references/web-php.md`).
@@ -58,7 +65,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 ### 0.4 민감정보
 - 비밀번호, API 키, 세션 ID, 쿠키, 인증 헤더, 쿼리 원문의 개인정보는 출력하거나 보고하지 않는다.
 - **원격에서 출력 전에 차단한다.** 원문을 도구 출력으로 받은 뒤 마스킹하지 않는다. 로그는 `references/safe-output.md`의 요약 함수로 시각·고정 이벤트 이름·건수만 내보낸다. 상태 응답과 설정은 형식과 자료형을 확인한 허용 필드만 추출하고, 안전한 파서가 없으면 확인 불가로 둔다.
-- 다음은 기본으로 금지한다: `docker inspect` 전체 출력(`--format`으로 필요한 필드만 허용), `env`/`printenv`/`docker exec env` 전체 출력, `.env`나 인증 설정 파일 전체 읽기, `ps`의 전체 명령 인자 출력(`comm`만 쓰고 `args`/`cmd`는 쓰지 않음), processlist의 `INFO` 컬럼.
+- 다음은 기본으로 금지한다: `docker inspect` 전체 출력(`--format`으로 필요한 필드만 허용), `env`/`printenv`/`docker exec env` 전체 출력, `.env`나 인증 설정 파일 전체 읽기, `ps`의 전체 명령 인자 출력(`comm`만 쓰고 `args`/`cmd`는 쓰지 않음), processlist의 `INFO` 컬럼, slow log의 SQL 줄과 `QUERY_SAMPLE_TEXT`(`references/mysql.md` 6절).
 - DB 접속은 `--defaults-extra-file` 또는 `~/.my.cnf`로만 한다. 비밀번호를 명령줄에 쓰지 않는다. 접속 방식이 등록되지 않았으면 DB 항목을 확인 불가로 처리한다.
 - IP와 계정은 판정에 필요한 만큼만, 가능하면 마스킹해서 적는다(예: `203.0.113.x`).
 
@@ -77,9 +84,9 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 | 모드 | 범위 | 쓰는 때 |
 |---|---|---|
-| `quick` | load·CPU·메모리·디스크, 핵심 서비스·컨테이너 상태, DB 연결·복제 | 피크 시간, 긴급 상태 확인 |
-| `standard` | quick + Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리 | 일반 정기 점검 (기본값) |
-| `deep` | standard + 범위를 제한한 파일 검사, 로그인 이력, 테이블 크기, 배포 이력 대조, 삭제된 열린 파일 | 비피크 시간, 승인된 장애 분석 |
+| `quick` | load·CPU·메모리·디스크, 터미널에 붙어 헛도는 프로세스·D 상태(단일 표본), 핵심 서비스·컨테이너 상태, DB 연결·복제 | 피크 시간, 긴급 상태 확인 |
+| `standard` | quick + 헛도는 프로세스 두 표본 확인, 로그인 세션, Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리, slow log 요약 | 일반 정기 점검 (기본값) |
+| `deep` | standard + 범위를 제한한 파일 검사, 로그인 이력, 테이블 크기, 느린 쿼리 패턴, 배포 이력 대조, 삭제된 열린 파일 | 비피크 시간, 승인된 장애 분석 |
 
 - **실제 모드 결정 순서** (점검 시작 시각을 서버 시간대로 확인해 판단)
   1. 지금이 `PEAK_HOURS` 안이면 → `quick`. 요청 모드와 관계없이 가장 먼저 적용한다.
@@ -90,8 +97,8 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
      - `DEEP_ALLOWED_HOURS`가 비어 있음 → 지금 deep을 실행해도 되는지 사용자에게 묻는다. 된다고 하면 `deep`, 아니면 `standard`로 낮추고 4로 간다.
   4. `standard`이고 `PEAK_HOURS`가 비어 있으면 → 피크인지 추정하지 않고, 지금이 피크 시간인지 사용자에게 묻는다. 피크라고 하면 `quick`, 아니라고 하면 `standard`.
   5. 그 밖에는 `standard`.
-- 사용자에게 묻는 것은 점검을 시작하기 전에 한 번에 모아 한 번만 묻는다. 여러 서버를 점검해도 한 번이다. 답은 이번 실행에만 쓰고, 환경 파일에 `PEAK_HOURS`·`DEEP_ALLOWED_HOURS`를 적어 달라고 보고서 "운영자 확인 필요"에 남긴다.
-- 답을 받을 수 없는 실행(예약 실행 등)에서는 `PEAK_HOURS`가 비어 있으면 `quick`, `DEEP_ALLOWED_HOURS`가 비어 있으면 deep을 하지 않는다.
+- 사용자에게 묻는 것은 점검을 시작하기 전에 한 번에 모아 한 번만 묻는다. 여러 서버를 점검해도 한 번이다. 점검 대상 서버 선택(위 "점검 대상 서버")도 이때 함께 묻는다. 답은 이번 실행에만 쓰고, 환경 파일에 `PEAK_HOURS`·`DEEP_ALLOWED_HOURS`를 적어 달라고 보고서 "운영자 확인 필요"에 남긴다.
+- 답을 받을 수 없는 실행(예약 실행 등)에서는 `PEAK_HOURS`가 비어 있으면 `quick`, `DEEP_ALLOWED_HOURS`가 비어 있으면 deep을 하지 않는다. 서버를 적지 않았으면 등록된 서버를 모두 점검한다.
 - deep은 시작 시각부터 서버당 상한(15분) 안에 `PEAK_HOURS`가 시작되거나 `DEEP_ALLOWED_HOURS`가 끝나면 `standard`로 낮춘다.
 - 시간 구간의 끝이 시작보다 이르면 자정을 넘는 구간이다(예: `19:00-02:00`). 구간에 시간대가 적혀 있으면 그 시간대로, 없으면 환경 파일의 `TIMEZONE`으로 해석한다.
 - 보고서에는 **요청 모드와 실제 모드를 모두** 적고, 다르면 이유를 적는다. 모드를 정한 근거(환경 파일 값 또는 사용자 답)도 적는다.
@@ -132,7 +139,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 ## 3. 실행 순서
 
-1. 환경 파일(작업 폴더의 `server-env.md`)을 읽고 점검 대상을 정한다. 호출에서 지정한 서버가 있으면 그 서버만, 없으면 등록된 서버 전부다. 서버, 역할, 컨테이너, URL, 경로, 임계값 중 이미 적힌 값은 다시 묻지 않는다. 비어 있는 항목은 해당 점검을 확인 불가 또는 미점검으로 처리하고, 마지막에 한 번에 모아서 사용자에게 알려 준다.
+1. 환경 파일(작업 폴더의 `server-env.md`)을 읽고 점검 대상을 정한다. 호출에서 지정한 서버가 있으면 그 서버만, 없으면 사용자가 고른 서버다(등록된 서버가 1대면 그 서버, 답을 받을 수 없는 실행이면 전부. 위 "점검 대상 서버"). 서버, 역할, 컨테이너, URL, 경로, 임계값 중 이미 적힌 값은 다시 묻지 않는다. 비어 있는 항목은 해당 점검을 확인 불가 또는 미점검으로 처리하고, 마지막에 한 번에 모아서 사용자에게 알려 준다.
    - 환경 파일이 없으면 점검을 시작하지 않는다(0.6). `references/environment.md`를 복사해 작업 폴더에 `server-env.md`를 만들지 사용자에게 묻는다. 로컬 파일이므로 0.1의 서버 읽기 전용 규칙과는 관계없다.
 2. 기본 정보를 수집한다: `hostname`, `date '+%F %T %Z'`, `uptime -s`, `nproc`, OS, 서버 시간대. 실제 모드를 정한다.
 3. 영역별로 점검한다. 각 영역의 명령과 기준은 해당 reference 파일을 따른다.
@@ -140,9 +147,10 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
    - nginx·Apache·PHP·APCu·OPcache·웹 응답 → `references/web-php.md`
    - MySQL → `references/mysql.md`
    - 로그·스케줄러·보안 → `references/security.md`
-4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
+4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q, 프로세스 `TIME`)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
 5. 판정 기준과 예외는 `references/thresholds.md`를 따른다. 기준 출처(기본값 / 서비스 기준 / 운영자 지정)를 함께 적는다.
 6. `templates/report.md` 형식으로 보고한다.
+   - 사용자가 상세 보고서, 보고서 파일, 이전 점검 보고서처럼 정리해서 남겨 둘 보고서를 요청하면 `templates/report-detailed.md` 형식으로 보고한다. 요청이 없으면 기본 형식을 쓴다. 사용자가 HTML로 달라고 하면 같은 상세 보고서 Markdown을 변환한 HTML 파일도 만든다(`templates/report-detailed.md`의 HTML 규칙).
 
 ## 4. 판정 상태
 
