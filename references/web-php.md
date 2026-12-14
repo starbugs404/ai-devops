@@ -123,9 +123,47 @@ docker exec <C> timeout 10 php -r 'foreach (array("memory_limit","post_max_size"
 | OPcache | `start_time`, `last_restart_time`, `cache_full`, `opcache_hit_rate`, `hits`, `misses`, `oom_restarts`, `hash_restarts`, `manual_restarts`, `used_memory`, `free_memory` |
 
 - 캐시 키 목록, 저장된 값은 수집하지 않는다(`apcu_cache_info()`의 `cache_list` 등).
-- URL이 등록됐다는 것만으로 응답 전체가 안전한 것은 아니다. **응답 스키마와 검증된 파서가 준비된 경우에만** 조회한다. 원격에 이미 설치된 파서로 위 필드의 숫자 값과 `cache_full`의 boolean 값만 추출한다. `cache_list`, 캐시 값, HTML, 임의 문자열, 알 수 없는 필드는 내보내지 않는다. 파서 오류에도 입력 본문이 섞일 수 있으므로 원문 stderr 대신 고정 오류 이름과 종료 코드만 내보낸다.
-- 스키마가 미등록이거나 안전한 파서가 없으면 확인 불가(응답 파서 미준비)로 둔다. 원문을 먼저 받아 형식을 추측하거나, 파서 실패 뒤 raw curl로 다시 받지 않는다. 점검 중 파서나 상태 페이지를 설치하지 않는다.
-- 파서가 준비됐으면 한 chk 블록에서 10초 간격 두 표본을 받아 `expunges`, restart 카운터, hits/misses 증가량을 구한다. 표본마다 시각과 생산 명령·파서의 종료 코드를 모두 기록한다. 2.2절 `status_url` 표본과 같은 블록에 넣어도 된다.
+- URL이 등록됐다는 것만으로 응답 전체가 안전한 것은 아니다. 환경 파일의 `cache_response_schema`가 `ai-devops-cache-v1`일 때만 조회한다. 이 형식은 한 줄에 `키: 값` 하나이고, 키는 위 표의 필드 앞에 `apcu_`·`opcache_`를 붙인 이름이다(예: `apcu_num_hits: 123`, `opcache_cache_full: false`).
+- 응답은 아래 필터를 거친 것만 받는다. 허용한 키이면서 값이 숫자(`cache_full`은 `true`/`false`)인 줄만 남는다. `cache_list`, 캐시 값, HTML, 알 수 없는 키는 버려진다. 원문을 먼저 받아 형식을 추측하거나, 필터 결과가 비었다고 raw curl로 다시 받지 않는다.
+
+<!-- test: cache-status -->
+```bash
+sample() {
+  echo "[sample] $1 t=$(date +%s.%N)"
+  curl -sS --connect-timeout 2 --max-time 4 '<cache_url>' \
+    | awk -F': *' 'NF == 2 && $1 ~ /^(apcu_(start_time|mem_size|avail_mem|num_hits|num_misses|expunges)|opcache_(start_time|last_restart_time|opcache_hit_rate|hits|misses|oom_restarts|hash_restarts|manual_restarts|used_memory|free_memory))$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ { print $1 ": " $2 } NF == 2 && $1 == "opcache_cache_full" && $2 ~ /^(true|false)$/ { print $1 ": " $2 }' \
+    || echo "[fail] $1 cache pipestatus=${PIPESTATUS[*]}"
+}
+sample A
+sleep 10
+sample B
+```
+
+- `cache_response_schema`가 비었거나 다른 값이면 확인 불가(응답 형식 미등록)로 둔다. 필터 결과에 필요한 필드가 없으면 그 필드는 확인 불가다. 필터가 성공했다는 것만으로 측정 성공으로 보지 않는다.
+- 상태 페이지는 운영자가 따로 만든다. 점검 중에 만들거나 켜지 않는다. 아래는 이 형식을 내보내는 페이지의 예다(컨테이너 안에서 127.0.0.1로만 열리게 둔다). 조치 제안에 그대로 쓸 수 있다.
+
+```php
+<?php
+// ai-devops-cache-v1: 캐시 통계 숫자만 내보낸다. 키 목록·값은 내보내지 않는다.
+header('Content-Type: text/plain');
+if (function_exists('apcu_cache_info')) {
+    $c = apcu_cache_info(true);
+    $m = apcu_sma_info(true);
+    foreach (array('start_time', 'mem_size', 'num_hits', 'num_misses', 'expunges') as $k) {
+        if (isset($c[$k])) echo "apcu_$k: ", $c[$k], "\n";
+    }
+    if (isset($m['avail_mem'])) echo 'apcu_avail_mem: ', $m['avail_mem'], "\n";
+}
+if (function_exists('opcache_get_status') && ($o = opcache_get_status(false))) {
+    echo 'opcache_cache_full: ', $o['cache_full'] ? 'true' : 'false', "\n";
+    foreach (array('used_memory', 'free_memory') as $k) echo "opcache_$k: ", $o['memory_usage'][$k], "\n";
+    foreach (array('start_time', 'last_restart_time', 'opcache_hit_rate', 'hits', 'misses', 'oom_restarts', 'hash_restarts', 'manual_restarts') as $k) {
+        echo "opcache_$k: ", $o['opcache_statistics'][$k], "\n";
+    }
+}
+```
+
+- 한 chk 블록에서 10초 간격 두 표본을 받아 `expunges`, restart 카운터, hits/misses 증가량을 구한다. 표본마다 시각과 종료 코드를 기록한다. 2.2절 `status_url` 표본과 같은 블록에 넣어도 된다.
 - 두 표본의 `start_time`이 다르면 그 사이 초기화된 것이다. 증가량을 계산하지 않고 "측정 중 초기화"로 적는다.
 - 카운터가 줄어들면 초기화로 보고 증가량을 계산하지 않는다.
 - 이전 실행 기록과 비교할 때는 같은 컨테이너, 같은 `start_time`인지 확인한다. 다르면 "이전 표본 이후 초기화됨(시각)"으로 적는다.

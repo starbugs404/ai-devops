@@ -75,8 +75,8 @@ test('log summaries retain timestamps and events without request, cookie, SQL, o
   assert.match(result.stdout, /lines=6 unknown_timestamps=1/);
   assert.match(result.stdout, /first=2026\/12\/14 12:00:00/);
   assert.match(result.stdout, /last=2026-12-14T12:04:00Z/);
-  assert.match(result.stdout, /event=2026\/12\/14 12:00:00 upstream_timeout count=1/);
-  assert.match(result.stdout, /event=2026-12-14 12:03:00 segfault count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:00 upstream_timeout count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:00 segfault count=1/);
 });
 
 test('empty logs and failed log producers remain distinguishable', async () => {
@@ -93,8 +93,8 @@ test('kernel summaries retain OOM and I/O signals without copying process text',
   fixture('kernel.log', '2026-12-14T12:00:00+0900 kernel: Out of memory: Killed process FAKE_KERNEL\n[Mon Dec 14 12:00:00 2026] I/O error FAKE_DEVICE\n');
   const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat kernel.log | safe_log_summary');
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /event=2026-12-14T12:00:00\+0900 oom count=1/);
-  assert.match(result.stdout, /event=2026-12-14 12:00:00 io_error count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:00\+0900 oom count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:00 io_error count=1/);
   assert.doesNotMatch(result.stdout + result.stderr, /FAKE_/);
 });
 
@@ -107,7 +107,7 @@ test('journal notice lines are not counted as log lines', async () => {
   assert.equal(boot.code, 0, boot.stderr);
   assert.match(boot.stdout, /^lines=1 unknown_timestamps=0$/m);
   assert.doesNotMatch(boot.stdout, /no_entries/);
-  assert.match(boot.stdout, /event=2026-12-14T12:00:00\+0900 ssh_accepted count=1/);
+  assert.match(boot.stdout, /event=2026-12-14 12:00\+0900 ssh_accepted count=1/);
   assert.doesNotMatch(boot.stdout + boot.stderr, /FAKE_/);
 });
 
@@ -124,21 +124,85 @@ test('Apache, php-fpm and dmesg -T timestamps are normalized and common upstream
   const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat formats.log | safe_log_summary');
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /^lines=7 unknown_timestamps=0$/m);
-  assert.match(result.stdout, /event=2026-12-14 21:00:01 worker_limit count=1/);
-  assert.match(result.stdout, /event=2026-12-14 21:00:01 level_error count=1/);
-  assert.match(result.stdout, /event=2026-12-14 21:00:02 fpm_max_children count=1/);
-  assert.match(result.stdout, /event=2026-12-04 21:00:04 oom count=1/);
-  assert.match(result.stdout, /event=2026\/12\/14 21:00:05 upstream_connect_failed count=1/);
-  assert.match(result.stdout, /event=2026\/12\/14 21:00:05 level_error count=1/);
-  assert.match(result.stdout, /event=2026\/12\/14 21:00:06 upstream_connect_failed count=1/);
-  assert.match(result.stdout, /event=2026\/12\/14 21:00:07 level_warn count=1/);
-  assert.match(result.stdout, /event=2026-12-14 21:00:08 fpm_busy count=1/);
+  assert.match(result.stdout, /event=2026-12-04 21:00 oom count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 worker_limit count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 level_error count=2/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 fpm_max_children count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 upstream_connect_failed count=2/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 level_warn count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00 fpm_busy count=1/);
   assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|203\.0\.113|sock|request/);
 });
 
 test('log summary regular expressions avoid interval braces unsupported by mawk and gawk 3.1', () => {
   const helper = example('references/safe-output.md', 'safe-log-summary');
   assert.doesNotMatch(helper, /[\])][{][0-9]/);
+});
+
+test('log summary groups repeated events by hour and prints them in time order', async () => {
+  const lines = [];
+  for (let i = 0; i < 300; i++) lines.push(`2026-12-14T13:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z PHP Fatal FAKE_${i}`);
+  lines.push('2026-12-14T09:10:00Z PHP Fatal FAKE_EARLY');
+  lines.push('no timestamp PHP Fatal FAKE_UNKNOWN');
+  fixture('repeat.log', lines.join('\n') + '\n');
+  const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat repeat.log | safe_log_summary');
+  assert.equal(result.code, 0, result.stderr);
+  const events = result.stdout.split('\n').filter(line => line.startsWith('event='));
+  assert.deepEqual(events, [
+    'event=2026-12-14 09:00Z php_fatal count=1',
+    'event=2026-12-14 13:00Z php_fatal count=300',
+    'event=unknown php_fatal count=1',
+  ]);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_/);
+});
+
+test('logrotate secret check counts suspicious lines per file without printing them', async () => {
+  fixture('rotate-a', '/var/log/a.log {\npostrotate\n  mysqladmin -uroot -pFAKE_PW flush-logs\n  mkdir -p /var/run/a\n  mysql --password=FAKE_PW2 -e x\nendscript\n}\n');
+  fixture('rotate-b', '/var/log/b.log {\npostrotate\n  curl -u svc:FAKE_PW3 https://example.invalid\n  curl -H "Authorization: Bearer FAKE_TOKEN" https://example.invalid\nendscript\n}\n');
+  fixture('rotate-c', '/var/log/c.log {\ndaily\npostrotate\n  /bin/kill -HUP `cat /var/run/c.pid` --pidfile x\nendscript\n}\n');
+  const command = example('references/security.md', 'logrotate-secrets').replace('/etc/logrotate.d/* /etc/logrotate.conf', 'rotate-a rotate-b rotate-c');
+  const result = await run(command + '\nexit 0');
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, 'rotate-a:2\nrotate-b:2\nrotate-c:0\n');
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|mysqladmin|Bearer/);
+});
+
+test('cache status samples keep allowed numeric fields only', async () => {
+  fixture('cache.txt', [
+    'apcu_num_hits: 120', 'apcu_avail_mem: 1048576', 'opcache_opcache_hit_rate: 99.52', 'opcache_cache_full: false',
+    'apcu_cache_list: FAKE_KEY', 'opcache_hits: FAKE_VALUE', 'apcu_start_time: 1765700000:FAKE', '<html>FAKE_HTML</html>', 'user_secret: 42',
+  ].join('\n') + '\n');
+  const result = await run('curl() { cat cache.txt; }\nsleep() { :; }\n' + example('references/web-php.md', 'cache-status'));
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal((result.stdout.match(/apcu_num_hits: 120/g) || []).length, 2);
+  assert.match(result.stdout, /apcu_avail_mem: 1048576/);
+  assert.match(result.stdout, /opcache_opcache_hit_rate: 99\.52/);
+  assert.match(result.stdout, /opcache_cache_full: false/);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|cache_list|opcache_hits|apcu_start_time|user_secret|html/);
+});
+
+test('SSH source counts mask IPv4 sources and never print account names', async () => {
+  fixture('sshd.log', [
+    'Dec 14 21:00:01 host sshd[1]: Invalid user FAKE_USER1 from 203.0.113.7 port 50000',
+    'Dec 14 21:00:02 host sshd[1]: Failed password for invalid user FAKE_USER1 from 203.0.113.7 port 50000 ssh2',
+    'Dec 14 21:00:03 host sshd[1]: Failed password for root from 203.0.113.99 port 50001 ssh2',
+    'Dec 14 21:00:04 host sshd[1]: Accepted publickey for FAKE_ADMIN from 203.0.113.50 port 50002 ssh2',
+    'Dec 14 21:00:05 host sshd[1]: Failed password for invalid user from from 198.51.100.4 port 50003 ssh2',
+    'Dec 14 21:00:06 host sshd[1]: Accepted password for FAKE_DEV from 192.0.2.10 port 50004 ssh2',
+    'Dec 14 21:00:07 host sshd[1]: Failed password for root from 2001:db8::1 port 50005 ssh2',
+  ].join('\n') + '\n');
+  const command = example('references/security.md', 'ssh-source-counts')
+    .replace("journalctl -u ssh -u sshd --since '24 hours ago' --no-pager", 'cat sshd.log');
+  const result = await run(command);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout, [
+    'src=203.0.113.x failed=3 accepted=1',
+    'src=198.51.100.x failed=1 accepted=0',
+    'src=other failed=1 accepted=0',
+    'src=192.0.2.x failed=0 accepted=1',
+    'sources=4',
+  ].join('\n') + '\n');
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|root|203\.0\.113\.(7|99|50)\b|2001:db8/);
 });
 
 test('exported log helper works inside the documented chk runner and preserves producer failure', async () => {

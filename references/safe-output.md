@@ -25,7 +25,13 @@ safe_log_summary() {
     }
     return "unknown"
   }
-  function event(name) { counts[time " " name]++ }
+  function hour(t,  h, z) {
+    if (t == "unknown") return t
+    h = substr(t, 1, 13); gsub(/\//, "-", h); sub(/T/, " ", h)
+    z = ""; if (match(t, /(Z|[+-][0-9][0-9]:?[0-9][0-9])$/)) z = substr(t, RSTART, RLENGTH)
+    return h ":00" z
+  }
+  function event(name,  key) { key = hour(time) " " name; if (!(key in counts)) keys[++nk] = key; counts[key]++ }
   /^-- .* --$/ { if ($0 ~ /^-- No entries --$/) noentries = 1; next }
   {
     n++
@@ -59,7 +65,8 @@ safe_log_summary() {
     printf "lines=%d unknown_timestamps=%d\n", n, unknown
     if (noentries) print "no_entries=1"
     if (n) printf "first=%s\nlast=%s\n", first, last
-    for (key in counts) printf "event=%s count=%d\n", key, counts[key]
+    for (i = 2; i <= nk; i++) { v = keys[i]; for (j = i - 1; j > 0 && keys[j] > v; j--) keys[j + 1] = keys[j]; keys[j + 1] = v }
+    for (i = 1; i <= nk; i++) printf "event=%s count=%d\n", keys[i], counts[keys[i]]
   }'
 }
 export -f safe_log_summary
@@ -70,6 +77,7 @@ export -f safe_log_summary
 - 정규식에 `{4}` 같은 반복 표기를 쓰지 않는다. mawk(Debian·Ubuntu 기본 awk)와 gawk 3.1(CentOS 6)은 기본으로 지원하지 않아서, 쓰면 모든 시각이 `unknown`이 된다.
 - journal 안내 줄(`-- No entries --`, `-- Boot … --` 등)은 줄 수에 넣지 않는다. 기록이 없으면 `no_entries=1`이 나온다. `lines=0`과 `no_entries=1`이 함께 나오면 "저널을 읽었고 기록이 없음"이다. 알 수 없는 형식을 확인하려고 원문을 출력하지 않는다.
 - `first`와 `last`는 읽은 구간의 첫 줄·마지막 줄 시각이다. **24시간 전체를 읽었다는 증거는 아니다.** 시간대와 실제 범위는 `security.md` 1절대로 확인한다. 시각이 unknown인 이벤트는 최근 24시간 판정과 시간 상관 분석에서 제외하고 확인 불가로 적는다.
+- 이벤트는 정시 단위로 묶어 `event=2026-12-14 21:00+0900 <이름> count=<건수>`처럼 시각 순으로 출력한다. 시간대가 붙은 형식(`Z`, `+0900`)은 그 표시를 그대로 붙이고, 시각을 모르는 줄은 `unknown`으로 묶어 맨 뒤에 둔다. 같은 오류가 많아도 출력은 (시간, 이벤트)마다 한 줄이다.
 - 이벤트는 한 줄의 알려진 패턴과 일치한 횟수다. 패턴 밖의 오류도 등급 표시(`[error]`, `[core:error]`, `[warn]`)가 있으면 `level_error`, `level_warn`으로 센다. 여러 패턴이 같은 줄에 맞을 수 있고, 알려지지 않은 오류는 세지 않는다. 이벤트가 없다는 것만으로 서비스 정상이나 침해 없음을 판정하지 않는다.
 - 생산 명령(`tail`, `docker logs`, `journalctl`)과 함수를 **같은 원격 chk의 파이프라인**에 둔다. 생산 명령 실패·타임아웃·권한 오류가 있으면 요약이 0건이어도 확인 불가다. 파이프라인의 모든 종료 코드를 확인한다.
 - 기존 함수가 없거나 파서가 실패하면 해당 로그 점검을 확인 불가로 둔다. 원문 출력으로 대체하지 않는다.

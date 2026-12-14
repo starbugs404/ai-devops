@@ -30,7 +30,7 @@ TIMEZONE: Asia/Seoul
       kind: apache
       status_url: TODO     # 이 컨테이너의 mod_status ?auto URL (예: http://127.0.0.1:8081/server-status?auto)
       cache_url: TODO      # APCu/OPcache 상태 URL (예: http://127.0.0.1:8081/apcu-status)
-      cache_response_schema: TODO # 비밀 없는 응답 스키마와 원격 허용 필드 파서 참조. 미준비 시 캐시 점검은 확인 불가
+      cache_response_schema: TODO # cache_url 응답 형식. ai-devops-cache-v1만 지원(web-php.md 4절). 그 밖의 값이면 캐시 점검은 확인 불가
       error_log: TODO      # 컨테이너 안 경로 또는 "docker-logs"
   nginx:
     error_log: /var/log/nginx/error.log
