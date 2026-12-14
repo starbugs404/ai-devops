@@ -75,3 +75,7 @@ ai-devops/
 │  └─ thresholds.md      판정 임계값
 └─ templates/report.md   상태 점검 보고서 형식
 ```
+
+## 라이선스
+
+[MIT](LICENSE)
