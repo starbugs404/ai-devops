@@ -1,0 +1,10 @@
+{
+  "name": "ai-devops-skill-checks",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/safety-examples.test.cjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
