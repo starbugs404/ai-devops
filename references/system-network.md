@@ -14,6 +14,12 @@ vmstat 1 5
 ```
 
 - `vmstat`의 **첫 데이터 행은 부팅 이후 평균**이므로 버린다. 나머지 4개 행으로 CPU(100 − id), wa, si/so를 계산한다. 4초 표본이므로 "단기 관측"이라고 적는다.
+- `b` 열(실행 대기 중 I/O 등으로 블록된 프로세스 수)이 표본에서 계속 1 이상이거나 load가 높으면 D-state(`D`)·좀비(`Z`) 프로세스를 명령 인자 없이 확인한다:
+
+```bash
+ps -eo stat,pid,user,etime,comm | awk '$1 ~ /^[DZ]/'
+```
+
 - st(steal)가 5%를 넘으면 비고에 적는다(가상화 호스트 경합).
 - 상위 프로세스는 명령 인자 없이 본다:
 
@@ -22,6 +28,34 @@ ps -eo pid,user,%cpu,%mem,rss,etime,comm --sort=-%cpu | head -15
 ```
 
 - `ps`의 `%CPU`는 지금 순간의 값이 아니라 **프로세스가 떠 있던 기간 전체의 평균**이다. 최근에 CPU를 많이 쓰기 시작한 프로세스는 아래쪽에 있을 수 있다. 참고값으로만 적고, CPU 판정은 `vmstat`으로 한다.
+
+### 1.1 읽기 전용(`ro`) 마운트 확인 (quick 이상)
+
+디스크 용량(`df`)과 inode가 정상이더라도 커널 I/O 오류 후 파일시스템이 `ro`로 리마운트되면 쓰기 장애가 발생한다.
+
+```bash
+awk '$3 ~ /^(ext[234]|xfs|btrfs|nfs|nfs4|cifs)$/ && $4 ~ /(^|,)ro(,|$)/ {print $2, $3, $4}' /proc/mounts
+```
+
+- 루트(`/`), 데이터, 웹, 로그 마운트가 비의도적으로 `ro`이면 🔴 위험 후보다. 의도된 `ro` 마운트(예: 읽기 전용 NFS 공유)는 예외다.
+- `[pipestatus]`가 `0`이고 출력이 없으면 🟢 정상이다.
+
+### 1.2 시간 동기화 (standard 이상)
+
+로그 24시간 범위, DB 복제 지연, 인증서 만료일, `PEAK_HOURS` 판단은 모두 서버 시각에 의존한다.
+
+```bash
+if command -v timedatectl >/dev/null; then
+  timedatectl status --no-pager | grep -iE 'Local time|Time zone|NTP|synchronized|clock'
+elif command -v chronyc >/dev/null; then
+  chronyc tracking | grep -E '^(Reference ID|System time|Last offset|Leap status)'
+else
+  echo "[unavailable] no timedatectl/chronyc"
+fi
+```
+
+- `System clock synchronized: yes` 또는 `NTP synchronized: yes` (chronyc는 `Leap status : Normal` 및 offset 수십 ms 이내)면 🟢 정상, 동기화가 꺼져 있거나 실패(`no`, `Not synchronised`)면 🟡 주의다.
+- 도구가 없거나 권한·데몬 미응답으로 확인하지 못하면 ⚪ 확인 불가로 적는다.
 
 ## 2. OOM · I/O 오류 (quick 이상)
 
@@ -70,12 +104,13 @@ cat /proc/sys/fs/file-max
 주요 프로세스(nginx master/worker, mysqld, 컨테이너의 Apache 부모)는 PID를 확인한 뒤 각각 본다:
 
 ```bash
-pgrep -o nginx; pgrep -o mysqld
+pgrep -o nginx; pgrep -x nginx | awk 'NR<=3'; pgrep -xo 'mysqld|mariadbd'
 docker inspect --format '{{.State.Pid}}' <CONTAINER>      # 호스트에서 본 PID
 grep 'Max open files' /proc/<PID>/limits
 ls -U /proc/<PID>/fd | wc -l
 ```
 
+- `pgrep -o nginx`는 master PID만 반환하므로 worker PID도 함께 본다. MariaDB 10.5+는 프로세스명이 `mariadbd`다. 컨테이너 안 Apache 워커는 필요하면 `docker top <C> -eo pid,comm`으로 PID를 확인한다.
 - 사용률 = 열린 FD 수 / soft limit. `unlimited`면 따로 표시한다.
 - 다른 사용자 프로세스라 `/proc/<PID>/fd`를 못 읽으면 확인 불가다. 이때도 `wc -l`은 `0`을 출력하므로, `ls ... | wc -l`은 PID마다 chk를 나눠 마지막 줄에 두고 `[pipestatus]` 첫 값이 0인지 먼저 본다. 0이 아니면 그 `0`은 측정값이 아니다.
 
@@ -249,3 +284,12 @@ docker stats --no-stream --format '{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.Me
 - `OOMKilled=false`는 "현재 컨테이너 수명 안에서 마지막 종료가 OOM이 아니었다"는 뜻이다. 과거 OOM이 없었다고 단정하지 않는다. 2번 항목의 커널 로그와 대조한다.
 - `memlimit=0`이면 한도 없음이다. 이때는 호스트 메모리 기준으로만 판정한다. 한도가 있으면 호스트와 컨테이너를 **따로** 판정한다.
 - healthcheck가 설정되지 않았으면 `health=none`이다. 이것은 해당 없음이고 정상이 아니다.
+- `json-file` 로그 드라이버를 쓰는 컨테이너가 로그 로테이션(`max-size`) 없이 호스트 디스크를 채울 수 있으므로, `standard` 이상이거나 디스크 사용률이 높을 때 로그 파일 크기를 확인한다(로그 본문은 읽지 않는다):
+
+```bash
+docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}} {{.LogPath}}' <CONTAINER>
+# LogPath가 있으면 크기만 확인
+ls -lh <LogPath>
+```
+
+- 컨테이너 로그 파일이 1GB 이상이면 🟡 주의, 호스트 디스크 포화(90% 초과 등)와 겹치면 🔴 위험 후보다. `LogPath`에 접근 권한이 없으면 ⚪ 확인 불가로 둔다.

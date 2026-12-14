@@ -17,14 +17,15 @@ $MYSQL -e "$MYSQL_PRE <쿼리>"
 ```
 
 - `MAX_EXECUTION_TIME`은 5.7.8 이상에서 SELECT에만 적용된다. `SHOW` 문에는 적용되지 않으므로 `SHOW`는 가벼운 것만 쓴다.
-- `Unknown system variable 'MAX_EXECUTION_TIME'`이 나오면(5.7.8 미만, MariaDB) `-e`의 나머지 문장도 실행되지 않는다. `MYSQL_PRE`에서 그 부분만 빼고 한 번만 다시 실행한다(SKILL.md 2절의 구버전 옵션 재시도와 같은 예외). 이때 SELECT 시간 제한은 클라이언트 `timeout`뿐이라고 적는다.
-- 비밀번호를 `-p`로 넘기지 않는다. `auth_file`이 없으면 이 영역 전체가 확인 불가다.
+- `Unknown system variable 'MAX_EXECUTION_TIME'`이 나오면(5.7.8 미만, MariaDB) `-e`의 나머지 문장도 실행되지 않는다. `MYSQL_PRE`에서 그 부분만 빼고 한 번만 다시 실행한다(SKILL.md 2절의 구버전 옵션 재시도와 같은 예외). MariaDB(10.1.1+)에서는 대신 `SET SESSION max_statement_time=10;` (단위: 초)을 쓸 수 있다. 설정할 수 없으면 SELECT 시간 제한은 클라이언트 `timeout`뿐이라고 적는다.
+- 비밀번호를 `-p`로 넘기지 않는다. `~/.my.cnf`가 이미 구성된 서버라면 `--defaults-extra-file=<auth_file>` 옵션을 빼고 접속한다. `auth_file`도 없고 `~/.my.cnf` 접속도 안 되면 이 영역 전체가 확인 불가다.
 - 먼저 역할과 버전, DB 서버 코어 수를 확인한다. 웹 서버의 코어 수를 쓰지 않는다.
 
 ```sql
 SELECT VERSION(), @@hostname, @@read_only, @@super_read_only;
 ```
 
+- 역할이 `primary`인데 `read_only=1` 또는 `super_read_only=1`이면 쓰기 불가 장애이므로 🔴 위험 후보다. 역할이 `replica`인데 `read_only=0`이면 실수 쓰기로 복제가 깨질 수 있으므로 🟡 주의로 적는다(승인된 multi-primary 등 예외 제외).
 DB 서버 코어 수는 DB 호스트에 SSH가 허용돼 있으면 `nproc`, 아니면 환경 파일 값, 둘 다 없으면 확인 불가로 두고 Threads_running 판정을 보류한다.
 
 **버전별 차이**
@@ -42,7 +43,8 @@ DB 서버 코어 수는 DB 호스트에 SSH가 허용돼 있으면 `nproc`, 아�
 
 ```sql
 SHOW GLOBAL VARIABLES WHERE Variable_name IN
- ('max_connections','slow_query_log','long_query_time','innodb_buffer_pool_size');
+ ('max_connections','slow_query_log','long_query_time','innodb_buffer_pool_size',
+  'log_bin','binlog_expire_logs_seconds','expire_logs_days');
 ```
 
 상태값과 누적 카운터는 **한 chk 블록에서 10초 간격 두 표본**으로 받는다(`ssh-runner.md` 4절). standard 이상이면 3절(잠금)과 5절(버퍼 풀) 카운터도 같은 표본에 넣어 측정 시각을 맞춘다. 제한초는 50초 정도로 준다.
@@ -66,7 +68,8 @@ sample B
 
 - `Aborted_connects`, `Slow_queries`, `Questions` 등은 두 표본의 증가량을 구한다. 두 표본 사이 `Uptime`이 줄었으면 재시작이므로 증가량을 계산하지 않는다.
 - `Threads_running`에는 점검 세션 자신이 1 포함된다.
-- `Max_used_connections`는 "서버 기동 이후 최고치"라고 표시한다.
+- `Max_used_connections`는 "서버 기동 이후 최고치"라고 표시한다. `max_connections` 대비 85%를 넘었으면 과거 포화 이력으로 비고에 적는다.
+- 바이너리 로그가 켜져(`log_bin=ON`) 있는데 `binlog_expire_logs_seconds`와 `expire_logs_days`가 모두 0이면 디스크가 찰 수 있으므로 비고에 적는다.
 - 누적값과 증가량을 따로 적는다.
 - 웹 서버에서 앱이 DB 연결을 자주 새로 맺는지는 웹 서버의 TIME_WAIT 분포(상대방 포트 3306)로 본다(`system-network.md` 5.1).
 

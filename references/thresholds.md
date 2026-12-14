@@ -17,6 +17,8 @@
 | 시스템 FD (file-nr 할당/최대) | > 70% | > 90% | |
 | 프로세스 FD (열린 수/soft limit) | > 70% | > 90% | `unlimited`나 권한 부족은 따로 표시 |
 | OOM / I/O error | 24시간 밖 과거 기록 | 최근 24시간 발생 + 서비스 영향 | 시각과 부팅 시점 확인 |
+| 읽기 전용(`ro`) 마운트 | — | 비의도적 `ro` 마운트 발견 (특히 `/`, 데이터·웹·로그) | 의도된 `ro` 공유 제외 |
+| 시간 동기화 (NTP) | 동기화 꺼짐 또는 실패 | — | 시각 차이로 로그·복제·TLS 판정 왜곡 가능 |
 
 ## 네트워크 · Docker
 
@@ -32,6 +34,7 @@
 | RestartCount | 이전 표본보다 증가 | 짧은 시간 반복 증가 |
 | OOMKilled=true | — | 위험 후보 (현재 컨테이너 수명 안에서 발생) |
 | 컨테이너 메모리 / 한도 | > 80% | > 90% |
+| 컨테이너 로그 파일 크기 | ≥ 1GB (로테이션 미설정 등) | 호스트 디스크 포화와 겹침 |
 
 참고 (네트워크):
 1. 전체 TIME_WAIT는 원래 "수치만 기록"이지만, `tcp_max_tw_buckets`와 비교한 비율로 판정한다. 80%를 넘으면 한도에 가깝다. 한도에 닿으면 커널이 새로 닫히는 연결을 TIME_WAIT 없이 닫고 `/proc/net/netstat`의 `TCPTimeWaitOverflow`를 올린다(3.x 이후 업스트림 커널은 로그를 남기지 않음). 부팅 이후 누적값이 0보다 크면 주의(언제인지는 모름), 두 표본 사이에 늘었으면 지금 넘치는 중이므로 위험 후보다. 카운터를 못 읽으면 overflow 여부는 확인 불가로 적고 비율로만 판정한다. (`system-network.md` 5.1)
@@ -74,6 +77,7 @@
 | Innodb_buffer_pool_wait_free 증가 | > 0 | 지속 증가 |
 | slow_query_log | OFF (가시성 부족) | — |
 | Aborted_connects 증가량 | 두 표본 사이 증가 | 급증 + 접속 오류 |
+| `read_only` 역할 불일치 | Replica인데 `read_only=0` | Primary인데 `read_only=1` 또는 `super_read_only=1` |
 
 ## 로그 · 보안
 
