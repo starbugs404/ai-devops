@@ -64,7 +64,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 ### 0.4 민감정보
 - 비밀번호, API 키, 세션 ID, 쿠키, 인증 헤더, 쿼리 원문의 개인정보는 출력하거나 보고하지 않는다.
-- 다음은 기본으로 금지한다: `docker inspect` 전체 출력(`--format`으로 필요한 필드만 허용), `env`/`printenv`/`docker exec env` 전체 출력, `.env`나 인증 설정 파일 전체 읽기, `ps`의 전체 명령 인자 출력(`comm`만 쓰고 `args`/`cmd`는 쓰지 않음), processlist의 `INFO` 컬럼.
+- 다음은 기본으로 금지한다: `docker inspect` 전체 출력(`--format`으로 필요한 필드만 허용), `env`/`printenv`/`docker exec env` 전체 출력, `.env`나 인증 설정 파일 전체 읽기, `ps`의 전체 명령 인자 출력(`comm`만 쓰고 `args`/`cmd`는 쓰지 않음), processlist의 `INFO` 컬럼, slow log의 SQL 줄과 `QUERY_SAMPLE_TEXT`(`references/mysql.md` 6절).
 - DB 접속은 `--defaults-extra-file` 또는 `~/.my.cnf`로만 한다. 비밀번호를 명령줄에 쓰지 않는다. 접속 방식이 등록되지 않았으면 DB 항목을 확인 불가로 처리한다.
 - IP와 계정은 판정에 필요한 만큼만, 가능하면 마스킹해서 적는다(예: `203.0.113.x`).
 
@@ -84,8 +84,8 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 | 모드 | 범위 | 쓰는 때 |
 |---|---|---|
 | `quick` | load·CPU·메모리·디스크, 터미널에 붙어 헛도는 프로세스·D 상태(단일 표본), 핵심 서비스·컨테이너 상태, DB 연결·복제 | 피크 시간, 긴급 상태 확인 |
-| `standard` | quick + 헛도는 프로세스 두 표본 확인, 로그인 세션, Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리 | 일반 정기 점검 (기본값) |
-| `deep` | standard + 범위를 제한한 파일 검사, 로그인 이력, 테이블 크기, 배포 이력 대조, 삭제된 열린 파일 | 비피크 시간, 승인된 장애 분석 |
+| `standard` | quick + 헛도는 프로세스 두 표본 확인, 로그인 세션, Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리, slow log 요약 | 일반 정기 점검 (기본값) |
+| `deep` | standard + 범위를 제한한 파일 검사, 로그인 이력, 테이블 크기, 느린 쿼리 패턴, 배포 이력 대조, 삭제된 열린 파일 | 비피크 시간, 승인된 장애 분석 |
 
 - **실제 모드 결정 순서** (점검 시작 시각을 서버 시간대로 확인해 판단)
   1. 지금이 `PEAK_HOURS` 안이면 → `quick`. 요청 모드와 관계없이 가장 먼저 적용한다.

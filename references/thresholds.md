@@ -76,6 +76,8 @@
 | 버퍼 풀 적중률 (두 표본 증가량) | < 99% + I/O 대기 증가 | < 95% + wait_free 증가 |
 | Innodb_buffer_pool_wait_free 증가 | > 0 | 지속 증가 |
 | slow_query_log | OFF (가시성 부족) | — |
+| slow log 24시간 (파일 요약) | `Query_time` 10초 이상이 있음, 또는 한 시간에 24시간 건수의 절반 이상(그 시간 20건 이상)이 몰림, 또는 이전 점검보다 2배 이상(`HISTORY_DIR` 있을 때) | `Query_time` 60초 이상 3건 이상 + Threads_running 증가·잠금 대기·응답 지연 같은 영향 근거 | 건수는 `long_query_time`과 함께 적는다. 24시간을 다 덮지 못하면 실제 범위를 적는다 |
+| 느린 쿼리 패턴 (digest, deep) | 기준 없음. 참고 정보 | — | 서버 기동 이후 누적. 상위 패턴과 `SUM_NO_INDEX_USED`는 조치 제안의 근거로만 쓴다 |
 | Aborted_connects 증가량 | 두 표본 사이 증가 | 급증 + 접속 오류 |
 
 ## 로그 · 보안

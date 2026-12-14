@@ -107,7 +107,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 - **🖥️ 시스템**: load, CPU, 메모리, 디스크, FD, 터미널에 붙어 CPU를 잡고 도는 프로세스·D 상태 프로세스, 로그인 세션, 네트워크 연결 상태, TIME_WAIT가 어느 포트·DB 서버에 몰렸는지, 출발 포트 예약 여부
 - **🐳 Docker**: 컨테이너 상태
 - **🌐 웹·PHP**: nginx, Apache 워커, APCu/OPcache
-- **🗄️ MySQL**: 연결·복제, 잠금, 버퍼 풀, 장시간 쿼리
+- **🗄️ MySQL**: 연결·복제, 잠금, 버퍼 풀, 장시간 쿼리, slow log 요약(시간대별 건수·가장 오래 걸린 시간, 쿼리 원문은 출력 안 함), 느린 쿼리 패턴(deep)
 - **🔐 로그·보안**: 에러 로그, 로그 회전, 로그인 이력, 업로드 폴더의 의심 파일
 - **📈 누적 카운터**: 10초 간격으로 두 번 재서 증가량으로 판단해요
 
