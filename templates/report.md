@@ -64,4 +64,4 @@
 
 ## 이력 저장 (HISTORY_DIR가 있을 때만, 로컬 PC에만)
 
-Claude Code가 실행되는 로컬 PC의 `<HISTORY_DIR>/<hostname>/<YYYYMMDD-HHMM>.json`에 다음 비교 계산용 값만 저장한다. 점검 대상 서버에는 저장하지 않는다: 측정 시각, 실제 모드, 디스크 사용률, 컨테이너 RestartCount·created, APCu/OPcache `start_time`과 누적 카운터, MySQL `Uptime`과 누적 카운터, ListenOverflows/Drops. 쿼리, 로그 원문, IP, 계정은 저장하지 않는다.
+Claude Code가 실행되는 로컬 PC의 `<HISTORY_DIR>/<hostname>/<YYYYMMDD-HHMM>.json`에 다음 비교 계산용 값만 저장한다. 점검 대상 서버에는 저장하지 않는다: 측정 시각(`collected_at`, ISO 8601), 실제 모드(`mode`), 디스크 사용률(`disk_pct`: 마운트별), 컨테이너 `RestartCount`·`created`(`containers`), APCu/OPcache `start_time`과 누적 카운터(`caches`), MySQL `Uptime`과 누적 카운터(`mysql`), `ListenOverflows`/`ListenDrops`/`TCPTimeWaitOverflow`(`network`). 쿼리, 로그 원문, IP, 계정은 저장하지 않는다.

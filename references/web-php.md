@@ -67,7 +67,7 @@ sample B
 docker exec <C> timeout 10 ps -e -o comm= | grep -cE '^(apache2|httpd)$'
 ```
 
-  세는 것(`grep -c`)은 호스트에서 한다. 컨테이너 안에서 `sh -c '... | grep -c'`로 세면 `ps`가 없을 때도 `0`이 나와 "프로세스 0개"와 구분되지 않는다. `[pipestatus]` 첫 값이 0이 아니면(슬림 이미지라 `ps` 없음 등) 호스트에서 `docker top <C> -eo comm | grep -cE '^(apache2|httpd)$'`로 센다.
+  세는 것(`grep -c`)은 호스트에서 한다. 컨테이너 안에서 `sh -c '... | grep -c'`로 세면 `ps`가 없을 때도 `0`이 나와 "프로세스 0개"와 구분되지 않는다. `[pipestatus]` 첫 값이 0이 아니면(슬림 이미지라 `ps`나 `timeout` 없음 등) 호스트에서 `docker top <C> -eo comm | grep -cE '^(apache2|httpd)$'`로 센다.
   worker/event MPM에서는 프로세스 하나가 여러 스레드를 가지므로 이 값을 사용률로 바꾸지 않는다.
 
 - 상태 페이지를 켜지 않는다.
@@ -110,6 +110,20 @@ docker exec <C> timeout 10 php -r 'foreach (array("memory_limit","post_max_size"
 
   `ini_get`은 확장이 없으면 `false`를 돌려준다. 이것을 0이나 "꺼짐"으로 바꾸지 말고 "확장 없음 또는 확인 불가"로 적는다.
 - PHP 버전이 EOL이면 지원 정책 확인 후 "보안 주의"로 따로 적는다.
+
+### 3.1 PHP-FPM (해당 환경일 때, standard 이상)
+
+Apache `mod_php` 대신 PHP-FPM을 쓰는 서버 또는 컨테이너에서는 프로세스와 pool 설정을 함께 본다.
+
+```bash
+# 호스트 프로세스 확인 (quick 이상)
+ps -eo pid,user,etime,comm | awk '$4 ~ /^php-fpm/'
+# pool 주요 설정만 추출 (컨테이너 안이면 docker exec <C> timeout 10 sh -c '...')
+# 2>/dev/null은 배포판마다 없는 경로를 지우는 용도다. 세 경로 모두 없으면 FPM 설정 확인 불가
+grep -RnE '^\s*(pm|pm\.max_children|pm\.start_servers|pm\.min_spare_servers|pm\.max_spare_servers|pm\.max_requests|request_terminate_timeout|slowlog)\s*=' /etc/php* /etc/php-fpm* /usr/local/etc/php-fpm* 2>/dev/null
+```
+
+- FPM 에러 로그에서 `server reached pm.max_children` 또는 `seems busy`가 최근 24시간 내에 반복되면 워커 포화 기준으로 🟡 주의 또는 🔴 위험 후보로 판정한다(시각·건수만 확인).
 
 ## 4. APCu · OPcache (standard 이상)
 

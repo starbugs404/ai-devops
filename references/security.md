@@ -160,10 +160,12 @@ ps -eo user,pid,ppid,etime,comm | awk '$1 ~ /^(www-data|apache|nginx|daemon)$/' 
 ```bash
 ss -Hlnt | awk '{n=split($4,a,":"); print a[n]}' | sort -un          # 리슨 포트 확인 (예: 22 80 443)
 ss -Htn state established '( sport != :22 and sport != :80 and sport != :443 )' \
-  | awk '{print $4}' | sed -E 's/:[0-9]+$//' | sort | uniq -c | sort -rn | head -20
+  | awk '{ip=$4; sub(/:[0-9]+$/,"",ip); if (ip !~ /^(127\.0\.0\.1|\[::1\])$/) print ip}' \
+  | sort | uniq -c | sort -rn | awk 'NR<=20'
 ```
 
 - 필터의 포트는 첫 줄 결과에 맞게 바꾼다. 결과는 원격 주소 기준이다. `ss` 버전에 따라 컬럼 위치가 다르니 헤더가 있는 출력으로 한 번 확인한다.
+- `sed -E`와 `head` 대신 `awk`로 포트를 떼고 상위 20줄만 남긴다(구버전 `sed` 호환 및 `SIGPIPE(141)` 방지). 루프백(`127.0.0.1`, `[::1]`)은 로컬 통신이므로 외부 연결 집계에서 제외한다.
 - `expected_external`, 내부 대역, DB, CDN, 광고·API 도메인과 대조한다. 미확인은 주의, 비인가·악성 근거가 있으면 위험이다.
 - 프로세스 이름이 필요할 때만 `ss -tnp`를 해당 원격 주소로 필터링해서 본다(root 권한이 없으면 다른 사용자 프로세스는 안 보인다).
 
@@ -173,6 +175,8 @@ ss -Htn state established '( sport != :22 and sport != :80 and sport != :443 )' 
 last -n 20 -F
 lastb -n 20 -F                           # root 권한 필요
 ```
+
+- 구버전 `last`/`lastb`(CentOS 6 등)에서 `-F` 옵션이 실패하면 `-F`를 빼고 한 번만 다시 시도한다(SKILL.md 2절).
 
 SSH 실패·성공 로그는 저널을 읽을 수 있을 때(`system-network.md` 2.1절) 먼저 저널에 sshd 기록이 있는지 본다:
 
