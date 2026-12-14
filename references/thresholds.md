@@ -25,13 +25,18 @@
 | LISTEN 소켓 Recv-Q | > 0이 두 표본 연속 | Recv-Q가 Send-Q(backlog)의 50% 이상 |
 | ListenOverflows / ListenDrops 증가량 | > 0 | 지속 증가 + 접속 오류 |
 | CLOSE_WAIT | 평소보다 많음(기준 없으면 수치만) | 계속 증가 + FD 압박 |
-| TIME_WAIT | 수치만 기록 | 단독으로는 판정하지 않음 |
-| TIME_WAIT 목적지별 최댓값 / 출발 포트 범위 크기 | 50% 초과 | 80% 초과 (연결 실패 로그 등 영향 근거가 있을 때 위험 확정) | `system-network.md` 5.1. 전체 tw가 아니라 목적지 IP:포트 하나의 최댓값. 범위 크기 = 끝 − 시작 + 1. `tcp_tw_reuse` 값은 비고에 적되 판정은 비율로 함. 3306 쪽이 많으면 연결 풀·persistent 연결, 이 서버 쪽 8080/8081이 많으면 nginx upstream keepalive를 제안 |
-| 출발 포트 범위와 예약 포트 | 범위 안의 1024 이상 리슨 포트 중 `ip_local_reserved_ports`에 없는 것이 있음 | — (재시작 때 `Address already in use`로 서비스가 못 뜬 기록이 있으면 위험 후보) | `system-network.md` 5.2. 1024 미만 포트와 범위 시작보다 작은 포트는 해당 없음 |
+| TIME_WAIT | 전체 tw / `tcp_max_tw_buckets` 80% 초과 (아래 참고 1) | overflow 기록(`TCP: time wait bucket table overflow`)이 있음 |
+| TIME_WAIT 목적지별 최댓값 / 출발 포트 범위 크기 | 50% 초과 | 80% 초과 (연결 실패 로그 등 영향 근거가 있을 때 위험 확정) |
+| 출발 포트 범위와 예약 포트 | 출발 포트 범위 안에 드는 리슨 포트 중 `ip_local_reserved_ports`에 없는 것이 있음 | — (재시작 때 `Address already in use`로 서비스가 못 뜬 기록이 있으면 위험 후보) |
 | 컨테이너 상태 | restarting, unhealthy | exited(예상 목록에 있는데 중지) |
 | RestartCount | 이전 표본보다 증가 | 짧은 시간 반복 증가 |
 | OOMKilled=true | — | 위험 후보 (현재 컨테이너 수명 안에서 발생) |
 | 컨테이너 메모리 / 한도 | > 80% | > 90% |
+
+참고 (네트워크):
+1. 전체 TIME_WAIT는 원래 "수치만 기록"이지만, `tcp_max_tw_buckets`와 비교한 비율로 판정한다. 80%를 넘으면 한도에 가까워 커널이 TIME_WAIT 소켓을 일찍 없앨 수 있다. overflow 기록이 있으면 이미 한도에 닿은 것이므로 위험 후보다. 커널 로그를 못 읽으면 overflow 여부는 확인 불가로 적고 비율로만 판정한다. (`system-network.md` 5.1)
+2. TIME_WAIT 목적지별 최댓값: 전체 tw가 아니라 목적지 IP:포트 하나의 최댓값이다. 범위 크기 = 끝 − 시작 + 1. `tcp_tw_reuse` 값은 비고에 적되 판정은 비율로 한다. 3306 쪽이 많으면 연결 풀·persistent 연결, 이 서버 쪽 8080/8081이 많으면 nginx upstream keepalive를 제안한다. (`system-network.md` 5.1)
+3. 출발 포트 범위와 예약 포트: 포트가 1024 이상인지는 따지지 않는다. 범위 시작이 1024 이상이면 80, 443은 범위 밖이라 자연히 빠진다. (`system-network.md` 5.2)
 
 ## 웹 · PHP
 
