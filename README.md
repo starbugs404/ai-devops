@@ -104,7 +104,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 
 ### 🩺 상태 점검
 
-- **🖥️ 시스템**: load, CPU, 메모리, 디스크, FD, 네트워크 연결 상태, TIME_WAIT가 어느 포트·DB 서버에 몰렸는지, 출발 포트 예약 여부
+- **🖥️ 시스템**: load, CPU, 메모리, 디스크, FD, 터미널에 붙어 CPU를 잡고 도는 프로세스·D 상태 프로세스, 로그인 세션, 네트워크 연결 상태, TIME_WAIT가 어느 포트·DB 서버에 몰렸는지, 출발 포트 예약 여부
 - **🐳 Docker**: 컨테이너 상태
 - **🌐 웹·PHP**: nginx, Apache 워커, APCu/OPcache
 - **🗄️ MySQL**: 연결·복제, 잠금, 버퍼 풀, 장시간 쿼리

@@ -77,8 +77,8 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 
 | 모드 | 범위 | 쓰는 때 |
 |---|---|---|
-| `quick` | load·CPU·메모리·디스크, 핵심 서비스·컨테이너 상태, DB 연결·복제 | 피크 시간, 긴급 상태 확인 |
-| `standard` | quick + Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리 | 일반 정기 점검 (기본값) |
+| `quick` | load·CPU·메모리·디스크, 터미널에 붙어 헛도는 프로세스·D 상태(단일 표본), 핵심 서비스·컨테이너 상태, DB 연결·복제 | 피크 시간, 긴급 상태 확인 |
+| `standard` | quick + 헛도는 프로세스 두 표본 확인, 로그인 세션, Apache 워커, APCu/OPcache, 네트워크, FD, 제한된 로그, DB 잠금·버퍼 풀·장시간 쿼리 | 일반 정기 점검 (기본값) |
 | `deep` | standard + 범위를 제한한 파일 검사, 로그인 이력, 테이블 크기, 배포 이력 대조, 삭제된 열린 파일 | 비피크 시간, 승인된 장애 분석 |
 
 - **실제 모드 결정 순서** (점검 시작 시각을 서버 시간대로 확인해 판단)
@@ -140,7 +140,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
    - nginx·Apache·PHP·APCu·OPcache·웹 응답 → `references/web-php.md`
    - MySQL → `references/mysql.md`
    - 로그·스케줄러·보안 → `references/security.md`
-4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
+4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q, 프로세스 `TIME`)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
 5. 판정 기준과 예외는 `references/thresholds.md`를 따른다. 기준 출처(기본값 / 서비스 기준 / 운영자 지정)를 함께 적는다.
 6. `templates/report.md` 형식으로 보고한다.
    - 사용자가 상세 보고서, 보고서 파일, 이전 점검 보고서처럼 정리해서 남겨 둘 보고서를 요청하면 `templates/report-detailed.md` 형식으로 보고한다. 요청이 없으면 기본 형식을 쓴다. 사용자가 HTML로 달라고 하면 같은 상세 보고서 Markdown을 변환한 HTML 파일도 만든다(`templates/report-detailed.md`의 HTML 규칙).
