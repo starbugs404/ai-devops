@@ -37,10 +37,11 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 - 캐시 초기화, 상태 페이지(mod_status 등) 활성화
 - `sudo` 권한 상승. 권한이 없으면 **확인 불가**로 기록한다.
 
-허용되는 예외는 아래 세 가지뿐이다.
+허용되는 예외는 아래 네 가지뿐이다.
 - MySQL 세션 한정 설정: `SET SESSION TRANSACTION READ ONLY`, `SET SESSION MAX_EXECUTION_TIME=...`
 - 사용자가 지정한 점검 이력 디렉터리(환경 파일의 `HISTORY_DIR`)에 결과 요약을 저장하는 것. `HISTORY_DIR`는 **Claude Code가 실행되는 로컬 PC의 경로**로만 해석한다(상대 경로면 작업 폴더 기준). 서버 경로처럼 보이는 값이어도 점검 대상 서버에는 저장하지 않는다. 지정되지 않았으면(`none`) 아무것도 저장하지 않는다.
 - 환경 조사 산출물을 `references/audit.md` 2.1의 위치에 저장하는 것.
+- 상세 보고서 파일을 저장하는 것. 사용자가 보고서 파일을 요청했을 때만, **Claude Code가 실행되는 로컬 PC**에 저장한다. 로컬 `HISTORY_DIR`이 있으면 `<HISTORY_DIR>/reports/`, 없으면 작업 폴더의 `reports/`다. 점검 대상 서버에는 저장하지 않는다. HTML 파일도 같은 조건으로만 만든다(`templates/report-detailed.md`의 HTML 규칙).
 
 ### 0.2 부수 효과가 있는 검증 명령
 `nginx -t`, `apachectl -t`, `apachectl -M`, `apachectl -V`(배포판에 따라 설정을 로드함)는 설정을 파싱하면서 로그 파일을 열거나 모듈을 초기화할 수 있다. **기본 실행에서 제외한다.** 환경 파일에 `ALLOW_CONFIG_TEST=yes`가 있을 때만 실행한다. MPM과 설정값은 설정 파일을 읽어서 확인한다(`references/web-php.md`).
@@ -135,7 +136,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
 5. 판정 기준과 예외는 `references/thresholds.md`를 따른다. 기준 출처(기본값 / 서비스 기준 / 운영자 지정)를 함께 적는다.
 6. `templates/report.md` 형식으로 보고한다.
-   - 사용자가 상세 보고서, 보고서 파일, 이전 점검 보고서처럼 정리해서 남겨 둘 보고서를 요청하면 `templates/report-detailed.md` 형식으로 보고한다(제안 형식). 요청이 없으면 기본 형식을 쓴다.
+   - 사용자가 상세 보고서, 보고서 파일, 이전 점검 보고서처럼 정리해서 남겨 둘 보고서를 요청하면 `templates/report-detailed.md` 형식으로 보고한다. 요청이 없으면 기본 형식을 쓴다. 사용자가 HTML로 달라고 하면 같은 상세 보고서 Markdown을 변환한 HTML 파일도 만든다(`templates/report-detailed.md`의 HTML 규칙).
 
 ## 4. 판정 상태
 

@@ -137,7 +137,7 @@ Remove-Item -Recurse -Force "$env:USERPROFILE\.claude\skills\ai-devops"
 
 조치는 제안만 하고 실행하지 않아요.
 
-상세 보고서나 파일로 남길 보고서를 요청하면 요약·대상 정보·전체 항목·우선 조치·확인 필요를 나눠 정리하는 [상세 보고서 형식](templates/report-detailed.md)도 있어요(제안). [예시 보기](templates/examples/report-detailed-web01.md)
+상세 보고서나 파일로 남길 보고서를 요청하면 요약·대상 정보·전체 항목·우선 조치·확인 필요를 나눠 정리하는 [상세 보고서 형식](templates/report-detailed.md)도 있어요. [예시 보기](templates/examples/report-detailed-web01.md) HTML로 달라고 하면 같은 내용을 외부 리소스 없이 파일 하나로 변환한 HTML도 만들어요.
 
 </details>
 
@@ -220,7 +220,7 @@ ai-devops/
 │  └─ thresholds.md      판정 임계값
 └─ templates/
    ├─ report.md          상태 점검 보고서 형식
-   ├─ report-detailed.md 상세 보고서 형식 (제안)
+   ├─ report-detailed.md 상세 보고서 형식
    └─ examples/          상세 보고서 예시
 ```
 
