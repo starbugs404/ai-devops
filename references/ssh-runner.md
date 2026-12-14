@@ -71,7 +71,7 @@ CMD
 chk '카운터 두 표본' 50 <<'CMD'
 sample() {
   echo "[sample] $1 t=$(date +%s.%N)"
-  awk '/^TcpExt:/ { if (!h) { split($0,k); h=1 } else { for (i=2;i<=NF;i++) if (k[i]=="ListenOverflows"||k[i]=="ListenDrops") print k[i], $i } }' /proc/net/netstat || echo "[fail] $1 netstat rc=$?"
+  awk '/^TcpExt:/ { if (!h) { split($0,k); h=1 } else { for (i=2;i<=NF;i++) if (k[i]=="ListenOverflows"||k[i]=="ListenDrops"||k[i]=="TCPTimeWaitOverflow") print k[i], $i } }' /proc/net/netstat || echo "[fail] $1 netstat rc=$?"
   ss -Hlnt || echo "[fail] $1 ss rc=$?"
 }
 sample A
