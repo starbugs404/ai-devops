@@ -68,6 +68,7 @@ sample B
 - `Threads_running`에는 점검 세션 자신이 1 포함된다.
 - `Max_used_connections`는 "서버 기동 이후 최고치"라고 표시한다.
 - 누적값과 증가량을 따로 적는다.
+- 웹 서버에서 앱이 DB 연결을 자주 새로 맺는지는 웹 서버의 TIME_WAIT 분포(상대방 포트 3306)로 본다(`system-network.md` 5.1).
 
 ## 2. 연결 분포와 장시간 쿼리 (standard 이상)
 

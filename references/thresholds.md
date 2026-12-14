@@ -26,6 +26,8 @@
 | ListenOverflows / ListenDrops 증가량 | > 0 | 지속 증가 + 접속 오류 |
 | CLOSE_WAIT | 평소보다 많음(기준 없으면 수치만) | 계속 증가 + FD 압박 |
 | TIME_WAIT | 수치만 기록 | 단독으로는 판정하지 않음 |
+| TIME_WAIT 목적지별 최댓값 / 출발 포트 범위 크기 | 50% 초과 | 80% 초과 (연결 실패 로그 등 영향 근거가 있을 때 위험 확정) | `system-network.md` 5.1. 전체 tw가 아니라 목적지 IP:포트 하나의 최댓값. 범위 크기 = 끝 − 시작 + 1. `tcp_tw_reuse` 값은 비고에 적되 판정은 비율로 함. 3306 쪽이 많으면 연결 풀·persistent 연결, 이 서버 쪽 8080/8081이 많으면 nginx upstream keepalive를 제안 |
+| 출발 포트 범위와 예약 포트 | 범위 안의 1024 이상 리슨 포트 중 `ip_local_reserved_ports`에 없는 것이 있음 | — (재시작 때 `Address already in use`로 서비스가 못 뜬 기록이 있으면 위험 후보) | `system-network.md` 5.2. 1024 미만 포트와 범위 시작보다 작은 포트는 해당 없음 |
 | 컨테이너 상태 | restarting, unhealthy | exited(예상 목록에 있는데 중지) |
 | RestartCount | 이전 표본보다 증가 | 짧은 시간 반복 증가 |
 | OOMKilled=true | — | 위험 후보 (현재 컨테이너 수명 안에서 발생) |

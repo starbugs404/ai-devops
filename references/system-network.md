@@ -121,6 +121,89 @@ sample B
 
 전체 연결 목록(`ss -tanp` 전체)은 출력하지 않는다. 외부 연결 대조는 `security.md`에서 deep 모드로만 한다.
 
+### 5.1 TIME_WAIT 분포 (standard 이상)
+
+전체 TIME_WAIT 수만으로는 어디에 몰렸는지 알 수 없다. 포트별·목적지별로 나눠 센다. 개수만 세므로 연결 목록 전체를 출력하지 않는다.
+
+```bash
+awk '/^TCP:/ { for (i=2;i<=NF;i++) if ($i=="tw") print "tw", $(i+1) }' /proc/net/sockstat   # 전체 TIME_WAIT 수
+cat /proc/sys/net/ipv4/ip_local_port_range        # 출발(임시) 포트 범위: 시작  끝
+cat /proc/sys/net/ipv4/tcp_tw_reuse               # 0 끔, 1 켜짐, 2 루프백 연결만 켜짐
+```
+
+`sysctl` 대신 `/proc/sys` 파일을 읽는다. `sysctl`이 `/usr/sbin`에만 있어 PATH에 없을 수 있고, 읽기 결과는 같다.
+
+상대방 포트별, 이 서버 쪽 포트별 상위:
+
+```bash
+ss -tan state time-wait | awk 'NR>1 {print $4}' | awk -F: '{print $NF}' | sort | uniq -c | sort -rn | head
+```
+
+```bash
+ss -tan state time-wait | awk 'NR>1 {print $3}' | awk -F: '{print $NF}' | sort | uniq -c | sort -rn | head
+```
+
+목적지(상대방 IP:포트)별 상위. 출발 포트 한도와 비교하는 값은 이 결과의 최댓값이다:
+
+```bash
+ss -tan state time-wait | awk 'NR>1 {print $4}' | sort | uniq -c | sort -rn | head
+```
+
+DB(3306)로 나가는 TIME_WAIT를 상대방 IP별로:
+
+```bash
+ss -tan state time-wait '( dport = :3306 )' | awk 'NR>1 {print $4}' | sed 's/:3306$//' | sort | uniq -c | sort -rn | head
+```
+
+- `ss ... state time-wait`는 **State 칸을 빼고** 출력한다. 그래서 `$3` = 이 서버 주소:포트, `$4` = 상대방 주소:포트다. 필터 없는 `ss -tan`은 `$1`이 State라서 칸이 다르다.
+- `NR>1`은 헤더 한 줄을 건너뛴다. 구버전이라 `state` 필터가 실패하면(`[pipestatus]` 첫 값이 0이 아님, stderr에 사용법 오류) `ss -tan | awk 'NR>1 && $1 ~ /^TIME/'`로 거르고, 칸이 하나씩 밀리므로 `$4`(이 서버), `$5`(상대방)를 쓴다.
+- `( dport = :3306 )` 필터가 실패하면 DB별 분포만 확인 불가로 두고 나머지는 계속한다.
+- IPv6는 `[::1]:3306` 형태라 포트는 마지막 `:` 뒤(`$NF`)로 뽑는다.
+- 보고서의 IP는 마스킹한다(예: `10.0.0.x`, `192.0.2.x`).
+
+해석:
+- **출발 포트 한도**: 같은 목적지 IP:포트로 나가는 연결은 이 서버의 출발 포트로만 구분된다. 그래서 목적지 하나에 쌓인 TIME_WAIT를 출발 포트 범위 크기(끝 − 시작 + 1)와 비교한다. 전체 tw가 아니라 **목적지별 최댓값**을 쓴다.
+- `tcp_tw_reuse=1`이면 나가는 연결이 TIME_WAIT 상태의 출발 포트를 다시 쓸 수 있어 여유가 생긴다(`2`는 루프백 연결에만 적용되므로 다른 서버로 가는 연결에는 꺼진 것과 같다). 그래도 목적지 하나에 TIME_WAIT가 범위의 절반을 넘으면 연결을 너무 자주 새로 맺는 구조라는 신호로 보고 주의로 판정한다. `tcp_tw_reuse` 값은 비고에 적는다.
+- **상대방 포트 3306이 많으면**: 이 서버의 앱(PHP 등)이 요청이나 쿼리마다 DB 연결을 새로 맺고 끊는다는 뜻이다. TIME_WAIT는 보통 약 60초 남으므로 대략 `tw 수 / 60`이 초당 새 연결 수다. 앱이 요청 하나에 DB 연결을 한 번만 맺는지 확인하고, 연결 풀(ProxySQL 등)이나 persistent 연결을 제안한다. 커널 쪽 완화책으로는 `tcp_tw_reuse=1`을 제안할 수 있다. `tcp_tw_recycle`은 NAT 뒤 클라이언트 연결을 끊는 문제가 있어 제안하지 않는다.
+- **이 서버 쪽 포트가 뒤쪽 웹 서버 포트(예: 8080, 8081)이고 nginx가 `proxy_pass`로 넘기는 구조면**: nginx가 뒤쪽으로 넘길 때마다 연결을 새로 만들고 끊는다는 뜻이다. `upstream` 블록에 `keepalive`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`를 쓰도록 제안한다. `upstream` 블록 없이 `proxy_pass`에 주소를 바로 적으면 keepalive가 꺼져 있다. 설정은 읽어서 확인만 한다.
+- 10050(Zabbix 에이전트)처럼 모니터링이 만드는 TIME_WAIT는 보통 신경 쓰지 않아도 된다.
+- 이 목록은 호스트 네트워크 공간 기준이다. 컨테이너 안의 연결은 따로 보이지 않을 수 있다고 적는다.
+- 전체 tw 수와 포트별 합이 크게 다르면 측정 시각 차이일 수 있으니 순간값이라고 적는다.
+
+예시 (실제 점검 사례를 익명화함):
+
+| 측정값 | 값 |
+|---|---|
+| 전체 TIME_WAIT | 약 230,000 |
+| 상대방 포트 3306 (DB로 나가는 연결) | 약 182,000 |
+| 목적지 하나(DB 서버 한 대 `10.0.0.x:3306`)의 최댓값 | 약 33,000 |
+| `ip_local_port_range` | 1024 65535 (약 64,500개) |
+| `tcp_tw_reuse` | 1 |
+
+목적지 하나 최댓값 약 33,000은 범위의 약 51%로 50%를 넘으므로 🟡 주의. 앱이 DB에 1초에 약 3,000번 새로 연결한다는 뜻이고, 연결 풀이나 persistent 연결을 조치 제안에 적는다. 영향 근거(연결 실패 로그 등)가 없으면 위험으로 올리지 않는다.
+
+### 5.2 출발 포트 범위와 예약 포트 (standard 이상)
+
+출발 포트 범위를 1024부터로 넓혀 두면, 나가는 연결이 3306, 8080, 8081, 10050 같은 서비스 포트를 출발 포트로 잠깐 가져갈 수 있다. 서비스가 떠 있는 동안에는 커널이 그 포트를 내주지 않지만, `restart`로 서비스가 포트를 잠깐 놓은 사이에 가져가면 서비스가 다시 뜨면서 `Address already in use`로 실패할 수 있다. `reload`(graceful)는 듣던 포트를 놓지 않아 이 문제가 없다. 재부팅 때는 보통 서비스가 먼저 떠서 드물다. `ip_local_reserved_ports`에 적은 포트는 나가는 연결이 쓰지 않는다.
+
+```bash
+cat /proc/sys/net/ipv4/ip_local_port_range
+cat /proc/sys/net/ipv4/ip_local_reserved_ports      # 쉼표 목록, 연속 구간은 40000-40100처럼 표시. 비어 있으면 예약 없음
+ss -tlnH | awk '{print $4}' | awk -F: '{print $NF}' | sort -un | tr '\n' ','   # 듣고 있는 TCP 포트 (헤더 없음)
+```
+
+- `ss -tlnH`가 실패하면(`-H` 없는 구버전) `ss -tln`으로 한 번 다시 시도하고(SKILL.md 2절) 헤더를 건너뛴 뒤 로컬 주소 칸(`$4`)을 쓴다.
+- 예약 포트 파일이 없으면(커널이 오래됨) 확인 불가로 적는다.
+- UDP 리슨 포트는 보지 않는다.
+
+판정:
+- 출발 포트 범위 안에 드는 **1024 이상**의 리슨 포트 중 예약되지 않은 것이 있으면 🟡 주의. 해당 포트 목록을 적는다.
+- 범위 안의 리슨 포트가 모두 예약돼 있거나, 범위와 겹치는 리슨 포트가 없으면 🟢 정상.
+- 범위 시작이 1024면 80, 443처럼 1024보다 작은 포트는 영향을 받지 않는다. 범위 시작보다 작은 포트도 해당 없음이다.
+- `Address already in use`로 서비스 시작이 실패한 기록이 함께 있으면 위험 후보로 적는다.
+
+조치 제안(실행하지 않음, 문구로만): 예약되지 않은 포트를 넣어 `sysctl -w net.ipv4.ip_local_reserved_ports=<포트목록>`로 바로 적용하고, 재부팅 뒤에도 유지되게 `/etc/sysctl.d/90-reserved-ports.conf`에 `net.ipv4.ip_local_reserved_ports = <포트목록>`을 저장하도록 제안한다. 이미 맺어진 연결은 끊기지 않고 앞으로 나가는 연결만 그 포트를 피하므로 서비스 중에 바꿔도 안전하다고 적는다. 변경은 별도 승인이 필요하다고 밝힌다.
+
 ## 6. Docker (quick 이상)
 
 ```bash
