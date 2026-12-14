@@ -1,0 +1,5 @@
+# 실제 서버 정보와 조사 산출물은 올리지 않는다
+server-env.md
+server-audit/
+health-history/
+*.raw
