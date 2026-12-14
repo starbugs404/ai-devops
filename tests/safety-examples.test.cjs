@@ -72,11 +72,11 @@ test('log summaries retain timestamps and events without request, cookie, SQL, o
   const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ntail -n 5000 events.log | safe_log_summary');
   assert.equal(result.code, 0, result.stderr);
   assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|Authorization|Cookie|SQL=|request:/);
-  assert.match(result.stdout, /lines=6 unknown_timestamps=2/);
+  assert.match(result.stdout, /lines=6 unknown_timestamps=1/);
   assert.match(result.stdout, /first=2026\/12\/14 12:00:00/);
   assert.match(result.stdout, /last=2026-12-14T12:04:00Z/);
   assert.match(result.stdout, /event=2026\/12\/14 12:00:00 upstream_timeout count=1/);
-  assert.match(result.stdout, /event=unknown segfault count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:03:00 segfault count=1/);
 });
 
 test('empty logs and failed log producers remain distinguishable', async () => {
@@ -94,8 +94,51 @@ test('kernel summaries retain OOM and I/O signals without copying process text',
   const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat kernel.log | safe_log_summary');
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /event=2026-12-14T12:00:00\+0900 oom count=1/);
-  assert.match(result.stdout, /event=unknown io_error count=1/);
+  assert.match(result.stdout, /event=2026-12-14 12:00:00 io_error count=1/);
   assert.doesNotMatch(result.stdout + result.stderr, /FAKE_/);
+});
+
+test('journal notice lines are not counted as log lines', async () => {
+  const helper = example('references/safe-output.md', 'safe-log-summary');
+  const none = await run(helper + "\nprintf -- '-- No entries --\\n' | safe_log_summary");
+  assert.equal(none.code, 0, none.stderr);
+  assert.equal(none.stdout.trim(), 'lines=0 unknown_timestamps=0\nno_entries=1');
+  const boot = await run(helper + "\nprintf -- '-- Boot 0123abcd --\\n2026-12-14T12:00:00+0900 host sshd[1]: Accepted publickey for FAKE_USER\\n' | safe_log_summary");
+  assert.equal(boot.code, 0, boot.stderr);
+  assert.match(boot.stdout, /^lines=1 unknown_timestamps=0$/m);
+  assert.doesNotMatch(boot.stdout, /no_entries/);
+  assert.match(boot.stdout, /event=2026-12-14T12:00:00\+0900 ssh_accepted count=1/);
+  assert.doesNotMatch(boot.stdout + boot.stderr, /FAKE_/);
+});
+
+test('Apache, php-fpm and dmesg -T timestamps are normalized and common upstream and pool errors are counted', async () => {
+  fixture('formats.log', [
+    '[Mon Dec 14 21:00:01.123456 2026] [mpm_prefork:error] [pid 1] AH00161: server reached MaxRequestWorkers FAKE_A',
+    '[14-Dec-2026 21:00:02] WARNING: [pool www] server reached pm.max_children setting (5) FAKE_B',
+    '[Mon Dec  4 21:00:04 2026] Out of memory: Killed process 123 (FAKE_C)',
+    '2026/12/14 21:00:05 [error] 30#30: *1 connect() failed (111: Connection refused) while connecting to upstream, client: 203.0.113.9, request: "GET /?FAKE_D"',
+    '2026/12/14 21:00:06 [crit] 30#30: *2 connect() to unix:/run/php-fpm/www.sock failed (13: Permission denied) while connecting to upstream FAKE_E',
+    '2026/12/14 21:00:07 [warn] 30#30: an upstream response is buffered FAKE_F',
+    '[14-Dec-2026 21:00:08] WARNING: [pool www] seems busy (you may need to increase pm.start_servers) FAKE_G',
+  ].join('\n') + '\n');
+  const result = await run(example('references/safe-output.md', 'safe-log-summary') + '\ncat formats.log | safe_log_summary');
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^lines=7 unknown_timestamps=0$/m);
+  assert.match(result.stdout, /event=2026-12-14 21:00:01 worker_limit count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00:01 level_error count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00:02 fpm_max_children count=1/);
+  assert.match(result.stdout, /event=2026-12-04 21:00:04 oom count=1/);
+  assert.match(result.stdout, /event=2026\/12\/14 21:00:05 upstream_connect_failed count=1/);
+  assert.match(result.stdout, /event=2026\/12\/14 21:00:05 level_error count=1/);
+  assert.match(result.stdout, /event=2026\/12\/14 21:00:06 upstream_connect_failed count=1/);
+  assert.match(result.stdout, /event=2026\/12\/14 21:00:07 level_warn count=1/);
+  assert.match(result.stdout, /event=2026-12-14 21:00:08 fpm_busy count=1/);
+  assert.doesNotMatch(result.stdout + result.stderr, /FAKE_|203\.0\.113|sock|request/);
+});
+
+test('log summary regular expressions avoid interval braces unsupported by mawk and gawk 3.1', () => {
+  const helper = example('references/safe-output.md', 'safe-log-summary');
+  assert.doesNotMatch(helper, /[\])][{][0-9]/);
 });
 
 test('exported log helper works inside the documented chk runner and preserves producer failure', async () => {

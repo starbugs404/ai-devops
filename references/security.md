@@ -88,7 +88,7 @@ done
 journalctl -u logrotate --since '48 hours ago' -o short-iso --no-pager | safe_log_summary
 ```
 
-저널 읽기 불가면 이 항목은 확인 불가로 적는다. 요약의 이벤트가 없다는 것만으로 스케줄러 성공을 판정하지 않는다. 알려진 패턴 밖의 메시지나 시각 미확인은 확인 불가로 남긴다.
+저널 읽기 불가면 이 항목은 확인 불가로 적는다. `no_entries=1`이면 저널을 읽었고 48시간 안에 logrotate 기록이 없다는 뜻이다. 요약의 이벤트가 없다는 것만으로 스케줄러 성공을 판정하지 않는다. 알려진 패턴 밖의 메시지나 시각 미확인은 확인 불가로 남긴다.
 
 - graceful이 들어 있다는 것만으로 판정하지 않는다. 다음을 대조한다:
   - 실제 실행 시각(logrotate status, journal, cron 로그)이 피크 시간 안인지
@@ -168,6 +168,8 @@ SSH 실패·성공 로그는 저널을 읽을 수 있을 때(`system-network.md`
 ```bash
 journalctl -u ssh -u sshd -n 1 -o short-iso --no-pager | safe_log_summary
 ```
+
+`lines=1` 이상이면 저널에 sshd 기록이 있다. `lines=0`과 `no_entries=1`이면 저널은 읽었지만 sshd 기록이 없다(아래 파일로 본다).
 
 기록이 있으면 (각각 chk를 나눈다):
 

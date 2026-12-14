@@ -114,7 +114,7 @@ id -nG                                      # root, adm, systemd-journal 포함 
 journalctl -k -b -n 3 -o short-iso --no-pager | safe_log_summary
 ```
 
-- 다음 중 하나면 **저널 읽기 불가**다: 출력에 `Hint: You are currently not seeing messages`, `No journal files were opened`, `insufficient permissions`가 있음 / 커널 로그가 한 줄도 없고 그룹에 root·adm·systemd-journal이 없음 / `journalctl` 없음(127).
+- 다음 중 하나면 **저널 읽기 불가**다: 출력에 `Hint: You are currently not seeing messages`, `No journal files were opened`, `insufficient permissions`가 있음 / 커널 로그가 한 줄도 없고(`lines=0`) 그룹에 root·adm·systemd-journal이 없음 / `journalctl` 없음(127).
 - 이 결과를 이번 실행 동안 기억해서 logrotate와 SSH 로그인 항목(`security.md` 3절, 6절)에도 쓴다.
 - `-q`는 쓰지 않는다. 권한 안내 문구를 숨겨서 위 판단을 못 하게 만든다.
 
@@ -134,7 +134,7 @@ dmesg -T | safe_log_summary
 
 - `dmesg`는 이번 부팅 기록만 있고 시각이 부정확할 수 있다고 적는다. `kernel.dmesg_restrict=1`이면 권한 오류가 난다(`[pipestatus]` 첫 값이 0이 아님).
 - 둘 다 안 되면 확인 불가다. "기록 없음"으로 쓰지 않는다.
-- 저널 읽기 권한과 최근 24시간 범위가 확인되고 파이프라인이 모두 성공했을 때만 OOM·I/O 이벤트 없음으로 적는다. 요약에 시각 unknown이 있거나 dmesg만 읽었으면 최근 24시간을 보증하지 않는다. dmesg의 부팅 범위·날짜 형식 제한은 확인 불가로 남긴다.
+- 저널 읽기 권한과 최근 24시간 범위가 확인되고 파이프라인이 모두 성공했을 때만 OOM·I/O 이벤트 없음으로 적는다. 요약에 시각 unknown이 있거나 dmesg만 읽었으면 최근 24시간을 보증하지 않는다(dmesg는 이번 부팅 이후 기록만 있다). dmesg에서 OOM·I/O 이벤트가 나오면 요약의 시각과 함께 "이번 부팅 이후 발생"으로 적는다.
 
 ## 3. 파일 디스크립터 (standard 이상)
 
