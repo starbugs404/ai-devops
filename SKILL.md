@@ -135,6 +135,7 @@ Claude Code가 SSH로 접속한 Linux 서버를 읽기 전용으로 다룬다. �
 4. 누적 카운터(MySQL 상태값, APCu/OPcache, mod_status, `/proc/net/netstat`, LISTEN Recv-Q)는 **SSH 한 번, chk 블록 하나 안에서** 10초 간격으로 두 번 측정한다(`references/ssh-runner.md` 4절). 표본마다 시각을 찍고 실제 경과 시간을 기준으로 해석한다. 명령을 두 번 따로 보내지 않는다. 그 사이에 추론 시간이 들어가 간격이 벌어진다. 이전 실행 기록은 로컬 `HISTORY_DIR`이 있을 때만 비교한다. 없으면 "이전 표본 없음"으로 적는다.
 5. 판정 기준과 예외는 `references/thresholds.md`를 따른다. 기준 출처(기본값 / 서비스 기준 / 운영자 지정)를 함께 적는다.
 6. `templates/report.md` 형식으로 보고한다.
+   - 사용자가 상세 보고서, 보고서 파일, 이전 점검 보고서처럼 정리해서 남겨 둘 보고서를 요청하면 `templates/report-detailed.md` 형식으로 보고한다(제안 형식). 요청이 없으면 기본 형식을 쓴다.
 
 ## 4. 판정 상태
 
